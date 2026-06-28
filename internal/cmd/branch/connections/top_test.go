@@ -285,6 +285,36 @@ func TestTopCmdPewPewRejectsCapture(t *testing.T) {
 	}
 }
 
+func TestTopCmdPewPewRejectsConnectionFilters(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "instance",
+			args: []string{"pgload", "main", "--pewpew", "--instance", "primary"},
+		},
+		{
+			name: "role",
+			args: []string{"pgload", "main", "--pewpew", "--role", "primary"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			restoreTTY := setPrinterTTY(t, true)
+			defer restoreTTY()
+			cmd := topCmdForServer("http://example.invalid", &bytes.Buffer{})
+			cmd.SetArgs(tt.args)
+
+			err := cmd.Execute()
+
+			c.Assert(err, qt.ErrorMatches, "--pewpew cannot be combined with --instance or --role")
+		})
+	}
+}
+
 func TestTopCmdInteractivePewPewLaunchesArcade(t *testing.T) {
 	c := qt.New(t)
 	restoreTTY := setPrinterTTY(t, true)
