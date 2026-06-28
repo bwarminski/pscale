@@ -98,7 +98,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = maxInt(msg.Width, minBoardWidth)
-		m.height = maxInt(msg.Height, 10)
+		m.height = maxInt(msg.Height, 4)
 		m.playerCol = clampInt(m.playerCol, 1, m.boardWidth()-2)
 		m.placeFixtureEnemies()
 		return m, nil
@@ -132,9 +132,11 @@ func (m Model) View() string {
 	fmt.Fprintf(&out, "connections %d | controls: a/d move, space fire, p pause, q quit\n", m.connectionCount())
 
 	board := m.board()
-	for _, row := range board {
+	for i, row := range board {
 		out.WriteString(string(row))
-		out.WriteByte('\n')
+		if i < len(board)-1 {
+			out.WriteByte('\n')
+		}
 	}
 	return out.String()
 }
@@ -261,7 +263,7 @@ func (m Model) boardWidth() int {
 }
 
 func (m Model) boardHeight() int {
-	return maxInt(m.height-2, 8)
+	return maxInt(m.height-2, 2)
 }
 
 func (m Model) playerRow() int {

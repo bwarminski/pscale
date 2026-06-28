@@ -133,3 +133,17 @@ func TestRenderKeepsOnePlayerShip(t *testing.T) {
 
 	c.Assert(strings.Count(view, "^"), qt.Equals, 1)
 }
+
+func TestViewFitsVisibleTerminalHeight(t *testing.T) {
+	c := qt.New(t)
+	for _, height := range []int{8, 24} {
+		model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
+		updated, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: height})
+
+		lines := strings.Split(updated.(Model).View(), "\n")
+
+		c.Assert(lines, qt.HasLen, height)
+		c.Assert(lines[0], qt.Contains, "pgload / main")
+		c.Assert(lines[0], qt.Contains, "read-only arcade")
+	}
+}
