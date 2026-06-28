@@ -54,6 +54,9 @@ the server reports available targets.`,
 			if flags.pewpew && flags.capture != "" {
 				return errors.New("--pewpew cannot be combined with --capture")
 			}
+			if flags.pewpew && flags.replay != "" {
+				return errors.New("--pewpew cannot be combined with --replay")
+			}
 			if flags.pewpew && (flags.instance != "" || flags.role != "") {
 				return errors.New("--pewpew cannot be combined with --instance or --role")
 			}

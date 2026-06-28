@@ -66,6 +66,20 @@ func TestTopCmdReplayRejectsCombinationWithCapture(t *testing.T) {
 	c.Assert(err, qt.ErrorMatches, "--replay cannot be combined with --capture")
 }
 
+func TestTopCmdReplayRejectsCombinationWithPewPew(t *testing.T) {
+	c := qt.New(t)
+	restoreTTY := setPrinterTTY(t, true)
+	defer restoreTTY()
+	tmp := writeReplayFixture(t, []live.Connection{{PID: 10, Instance: "primary"}})
+
+	cmd := testTopCmd(&cmdutil.Helper{Config: &config.Config{}})
+	cmd.SetArgs([]string{"--replay", tmp, "--pewpew"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.ErrorMatches, "--pewpew cannot be combined with --replay")
+}
+
 // --duration kills the TUI after wall-clock elapses regardless of paused
 // state, so combining it with replay would silently dismiss the operator
 // mid-step. Reject explicitly the same way --capture is rejected.
