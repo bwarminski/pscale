@@ -51,6 +51,12 @@ the server reports available targets.`,
 			if flags.duration < 0 {
 				return errors.New("--duration must not be negative")
 			}
+			if flags.pewpew && flags.capture != "" {
+				return errors.New("--pewpew cannot be combined with --capture")
+			}
+			if flags.pewpew && !isHumanMode(ch) {
+				return errors.New("--pewpew requires an interactive terminal")
+			}
 			if flags.replay != "" && flags.capture != "" {
 				return errors.New("--replay cannot be combined with --capture")
 			}

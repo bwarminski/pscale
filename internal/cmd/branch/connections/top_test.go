@@ -242,6 +242,49 @@ func TestTopCmdHelpOmitsPewPew(t *testing.T) {
 	c.Assert(out.String(), qt.Not(qt.Contains), "--pewpew")
 }
 
+func TestTopCmdPewPewRejectsWithoutTTY(t *testing.T) {
+	c := qt.New(t)
+	restoreTTY := setPrinterTTY(t, false)
+	defer restoreTTY()
+	cmd := topCmdForServerAndEngine("http://example.invalid", ps.DatabaseEngineMySQL, &bytes.Buffer{})
+	cmd.SetArgs([]string{"shop", "main", "--pewpew"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.ErrorMatches, "--pewpew requires an interactive terminal")
+}
+
+func TestTopCmdPewPewRejectsCapture(t *testing.T) {
+	tests := []struct {
+		name string
+		tty  bool
+	}{
+		{
+			name: "interactive",
+			tty:  true,
+		},
+		{
+			name: "headless",
+			tty:  false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			restoreTTY := setPrinterTTY(t, tt.tty)
+			defer restoreTTY()
+			capture := filepath.Join(t.TempDir(), "trace.jsonl")
+			cmd := topCmdForServerAndEngine("http://example.invalid", ps.DatabaseEngineMySQL, &bytes.Buffer{})
+			cmd.SetArgs([]string{"shop", "main", "--pewpew", "--capture", capture})
+
+			err := cmd.Execute()
+
+			c.Assert(err, qt.ErrorMatches, "--pewpew cannot be combined with --capture")
+		})
+	}
+}
+
 func TestTopCmdInteractivePewPewLaunchesArcade(t *testing.T) {
 	c := qt.New(t)
 	restoreTTY := setPrinterTTY(t, true)
