@@ -132,15 +132,15 @@ func (m Model) View() string {
 	return out.String()
 }
 
-func (m Model) PlayerColumn() int {
+func (m Model) playerColumn() int {
 	return m.playerCol
 }
 
-func (m Model) BulletCount() int {
+func (m Model) bulletCount() int {
 	return len(m.bullets)
 }
 
-func (m Model) FirstBulletRow() int {
+func (m Model) firstBulletRow() int {
 	if len(m.bullets) == 0 {
 		return -1
 	}
