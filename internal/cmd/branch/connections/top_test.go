@@ -18,6 +18,7 @@ import (
 	"github.com/planetscale/cli/internal/cmdutil"
 	"github.com/planetscale/cli/internal/config"
 	live "github.com/planetscale/cli/internal/connections"
+	arcade "github.com/planetscale/cli/internal/connections/arcade"
 	"github.com/planetscale/cli/internal/mock"
 	"github.com/planetscale/cli/internal/printer"
 	ps "github.com/planetscale/planetscale-go/planetscale"
@@ -216,6 +217,97 @@ func TestTopCmdRunEHeadlessHappyPathWritesCaptureHeaderAndCapture(t *testing.T) 
 	info, err := os.Stat(capture)
 	c.Assert(err, qt.IsNil)
 	c.Assert(info.Mode().Perm(), qt.Equals, os.FileMode(0o600))
+}
+
+func TestTopCmdPewPewFlagIsHidden(t *testing.T) {
+	c := qt.New(t)
+	cmd := testTopCmd(&cmdutil.Helper{Config: &config.Config{}})
+
+	flag := cmd.Flags().Lookup("pewpew")
+
+	c.Assert(flag, qt.Not(qt.IsNil))
+	c.Assert(flag.Hidden, qt.IsTrue)
+}
+
+func TestTopCmdHelpOmitsPewPew(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	cmd := testTopCmd(&cmdutil.Helper{Config: &config.Config{}})
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--help"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(out.String(), qt.Not(qt.Contains), "--pewpew")
+}
+
+func TestTopCmdInteractivePewPewLaunchesArcade(t *testing.T) {
+	c := qt.New(t)
+	restoreTTY := setPrinterTTY(t, true)
+	defer restoreTTY()
+	var capturedModel tea.Model
+	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
+		capturedModel = model
+		return nil
+	})
+	defer restoreProgram()
+	server := liveConnectionsServer(t, sampleTopResponse())
+	cmd := topCmdForServer(server.URL, &bytes.Buffer{})
+	cmd.SetArgs([]string{"pgload", "main", "--pewpew"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(capturedModel, qt.Not(qt.IsNil))
+	_, ok := capturedModel.(arcade.Model)
+	c.Assert(ok, qt.IsTrue)
+}
+
+func TestTopCmdInteractivePewPewDoesNotRequestLiveConnections(t *testing.T) {
+	c := qt.New(t)
+	restoreTTY := setPrinterTTY(t, true)
+	defer restoreTTY()
+	var capturedModel tea.Model
+	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
+		capturedModel = model
+		return nil
+	})
+	defer restoreProgram()
+	server := liveConnectionsServerForTop(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("unexpected connections request: %s", r.URL.String())
+	})
+	cmd := topCmdForServerAndEngine(server.URL, ps.DatabaseEngineMySQL, &bytes.Buffer{})
+	cmd.SetArgs([]string{"shop", "main", "--pewpew"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(capturedModel, qt.Not(qt.IsNil))
+	_, ok := capturedModel.(arcade.Model)
+	c.Assert(ok, qt.IsTrue)
+}
+
+func TestTopCmdInteractiveWithoutPewPewKeepsConnectionsTUI(t *testing.T) {
+	c := qt.New(t)
+	restoreTTY := setPrinterTTY(t, true)
+	defer restoreTTY()
+	var capturedModel tea.Model
+	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
+		capturedModel = model
+		return nil
+	})
+	defer restoreProgram()
+	server := liveConnectionsServer(t, sampleTopResponse())
+	cmd := topCmdForServer(server.URL, &bytes.Buffer{})
+	cmd.SetArgs([]string{"pgload", "main"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(capturedModel, qt.Not(qt.IsNil))
+	_, ok := capturedModel.(arcade.Model)
+	c.Assert(ok, qt.IsFalse)
 }
 
 func TestTopCmdRunERecordsRoleFilterInCaptureHeader(t *testing.T) {
