@@ -10,8 +10,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	qt "github.com/frankban/quicktest"
@@ -335,6 +337,27 @@ func TestTopCmdInteractivePewPewLaunchesArcade(t *testing.T) {
 	c.Assert(capturedModel, qt.Not(qt.IsNil))
 	_, ok := capturedModel.(arcade.Model)
 	c.Assert(ok, qt.IsTrue)
+}
+
+func TestTopCmdInteractivePewPewIgnoresRefreshInterval(t *testing.T) {
+	c := qt.New(t)
+	restoreTTY := setPrinterTTY(t, true)
+	defer restoreTTY()
+	var capturedModel tea.Model
+	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
+		capturedModel = model
+		return nil
+	})
+	defer restoreProgram()
+	server := liveConnectionsServer(t, sampleTopResponse())
+	cmd := topCmdForServer(server.URL, &bytes.Buffer{})
+	cmd.SetArgs([]string{"pgload", "main", "--pewpew", "--interval", "1s"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(capturedModel, qt.Not(qt.IsNil))
+	c.Assert(arcadeFrameInterval(t, capturedModel), qt.Equals, 50*time.Millisecond)
 }
 
 func TestTopCmdInteractivePewPewDoesNotRequestLiveConnections(t *testing.T) {
@@ -836,6 +859,19 @@ func setRunTeaProgram(t *testing.T, run func(tea.Model, ...tea.ProgramOption) er
 	previous := runTeaProgram
 	runTeaProgram = run
 	return func() { runTeaProgram = previous }
+}
+
+func arcadeFrameInterval(t *testing.T, model tea.Model) time.Duration {
+	t.Helper()
+	arcadeModel, ok := model.(arcade.Model)
+	if !ok {
+		t.Fatalf("model is %T, want arcade.Model", model)
+	}
+	field := reflect.ValueOf(arcadeModel).FieldByName("frameInterval")
+	if !field.IsValid() {
+		t.Fatalf("arcade.Model has no frameInterval field")
+	}
+	return time.Duration(field.Int())
 }
 
 func liveConnectionsServer(t *testing.T, body string) *httptest.Server {

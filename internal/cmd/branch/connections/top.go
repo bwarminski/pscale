@@ -155,7 +155,7 @@ func runTop(ctx context.Context, cmd *cobra.Command, ch *cmdutil.Helper, args []
 			Branch:   request.Branch,
 			Keyspace: target.Keyspace,
 			Shard:    target.Shard,
-		}, flags.duration, flags.interval)
+		}, flags.duration)
 	}
 
 	source, err := newTopSource(ctx, ch, request)
@@ -374,11 +374,11 @@ func runInteractive(ctx context.Context, client tui.ConnectionsClient, duration,
 	return runTeaProgram(model, tea.WithAltScreen(), tea.WithContext(runCtx))
 }
 
-func runArcade(ctx context.Context, target arcade.Target, duration, interval time.Duration) error {
+func runArcade(ctx context.Context, target arcade.Target, duration time.Duration) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	model := arcade.NewModel(runCtx, target, arcade.FixtureSnapshots(), interval).WithDuration(duration)
+	model := arcade.NewModel(runCtx, target, arcade.FixtureSnapshots()).WithDuration(duration)
 	return runTeaProgram(model, tea.WithAltScreen(), tea.WithContext(runCtx))
 }
 

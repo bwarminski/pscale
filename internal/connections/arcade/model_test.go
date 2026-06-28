@@ -12,7 +12,7 @@ import (
 
 func TestModelInitialViewShowsTargetAndReadOnlyMode(t *testing.T) {
 	c := qt.New(t)
-	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots(), time.Second)
+	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 
 	view := updated.(Model).View()
@@ -25,7 +25,7 @@ func TestModelInitialViewShowsTargetAndReadOnlyMode(t *testing.T) {
 
 func TestModelMovementKeysMovePlayerWithinBoard(t *testing.T) {
 	c := qt.New(t)
-	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots(), time.Second)
+	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
 	start := updated.(Model).playerColumn()
 
@@ -45,7 +45,7 @@ func TestModelMovementKeysMovePlayerWithinBoard(t *testing.T) {
 
 func TestModelFireCreatesBulletAndFrameMovesIt(t *testing.T) {
 	c := qt.New(t)
-	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots(), time.Second)
+	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
 
 	updated, _ = updated.(Model).Update(tea.KeyMsg{Type: tea.KeySpace})
@@ -54,14 +54,29 @@ func TestModelFireCreatesBulletAndFrameMovesIt(t *testing.T) {
 	startRow := fired.firstBulletRow()
 
 	updated, _ = fired.Update(FrameMsg{At: time.Unix(1, 0)})
+	updated, _ = updated.(Model).Update(FrameMsg{At: time.Unix(1, int64(100*time.Millisecond))})
 
 	c.Assert(updated.(Model).bulletCount(), qt.Equals, 1)
-	c.Assert(updated.(Model).firstBulletRow(), qt.Equals, startRow-1)
+	c.Assert(updated.(Model).firstBulletRow(), qt.Equals, startRow-2)
+}
+
+func TestModelFrameMovementUsesElapsedTime(t *testing.T) {
+	c := qt.New(t)
+	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
+	updated, _ = updated.(Model).Update(tea.KeyMsg{Type: tea.KeySpace})
+	fired := updated.(Model)
+	startRow := float64(fired.bullets[0].row)
+
+	updated, _ = fired.Update(FrameMsg{At: time.Unix(1, 0)})
+	updated, _ = updated.(Model).Update(FrameMsg{At: time.Unix(1, int64(100*time.Millisecond))})
+
+	c.Assert(float64(updated.(Model).bullets[0].row), qt.Equals, startRow-1.8)
 }
 
 func TestModelPauseStopsAndResumesFrameMovement(t *testing.T) {
 	c := qt.New(t)
-	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots(), time.Second)
+	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
 	updated, _ = updated.(Model).Update(tea.KeyMsg{Type: tea.KeySpace})
 	updated, _ = updated.(Model).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
@@ -75,14 +90,31 @@ func TestModelPauseStopsAndResumesFrameMovement(t *testing.T) {
 
 	updated, _ = updated.(Model).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
 	resumed := updated.(Model)
-	updated, _ = resumed.Update(FrameMsg{At: time.Unix(2, 0)})
+	updated, _ = resumed.Update(FrameMsg{At: time.Unix(1, int64(100*time.Millisecond))})
 
-	c.Assert(updated.(Model).firstBulletRow(), qt.Equals, startRow-1)
+	c.Assert(updated.(Model).firstBulletRow(), qt.Equals, startRow-2)
+}
+
+func TestModelPausedTimeDoesNotAccumulateIntoResume(t *testing.T) {
+	c := qt.New(t)
+	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
+	updated, _ = updated.(Model).Update(tea.KeyMsg{Type: tea.KeySpace})
+	fired := updated.(Model)
+	startRow := float64(fired.bullets[0].row)
+
+	updated, _ = fired.Update(FrameMsg{At: time.Unix(1, 0)})
+	updated, _ = updated.(Model).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	updated, _ = updated.(Model).Update(FrameMsg{At: time.Unix(3, 0)})
+	updated, _ = updated.(Model).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	updated, _ = updated.(Model).Update(FrameMsg{At: time.Unix(3, int64(100*time.Millisecond))})
+
+	c.Assert(float64(updated.(Model).bullets[0].row), qt.Equals, startRow-1.8)
 }
 
 func TestModelQuitReturnsCommand(t *testing.T) {
 	c := qt.New(t)
-	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots(), time.Second)
+	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
 
 	_, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 
@@ -94,7 +126,7 @@ func TestModelQuitReturnsCommand(t *testing.T) {
 
 func TestRenderKeepsOnePlayerShip(t *testing.T) {
 	c := qt.New(t)
-	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots(), time.Second)
+	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 40, Height: 16})
 
 	view := updated.(Model).View()

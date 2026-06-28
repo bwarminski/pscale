@@ -3,6 +3,7 @@ package arcade
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -14,6 +15,10 @@ const (
 	defaultWidth  = 80
 	defaultHeight = 24
 	minBoardWidth = 20
+
+	defaultFrameInterval = 50 * time.Millisecond
+	maxFrameElapsed      = 250 * time.Millisecond
+	bulletRowsPerSecond  = 18
 )
 
 type Target struct {
@@ -35,36 +40,37 @@ type enemy struct {
 }
 
 type bullet struct {
-	row int
+	row float64
 	col int
 }
 
 type Model struct {
-	ctx       context.Context
-	target    Target
-	snapshots []live.ConnectionList
-	interval  time.Duration
-	width     int
-	height    int
-	playerCol int
-	bullets   []bullet
-	enemies   []enemy
-	paused    bool
-	score     int
-	duration  time.Duration
+	ctx           context.Context
+	target        Target
+	snapshots     []live.ConnectionList
+	frameInterval time.Duration
+	lastFrame     time.Time
+	width         int
+	height        int
+	playerCol     int
+	bullets       []bullet
+	enemies       []enemy
+	paused        bool
+	score         int
+	duration      time.Duration
 }
 
-func NewModel(ctx context.Context, target Target, snapshots []live.ConnectionList, interval time.Duration) Model {
+func NewModel(ctx context.Context, target Target, snapshots []live.ConnectionList) Model {
 	width := defaultWidth
 	height := defaultHeight
 	return Model{
-		ctx:       ctx,
-		target:    target,
-		snapshots: append([]live.ConnectionList(nil), snapshots...),
-		interval:  interval,
-		width:     width,
-		height:    height,
-		playerCol: width / 2,
+		ctx:           ctx,
+		target:        target,
+		snapshots:     append([]live.ConnectionList(nil), snapshots...),
+		frameInterval: defaultFrameInterval,
+		width:         width,
+		height:        height,
+		playerCol:     width / 2,
 		enemies: []enemy{
 			{row: 3, col: width/2 - 8},
 			{row: 3, col: width / 2},
@@ -99,10 +105,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	case FrameMsg:
+		elapsed := m.frameElapsed(msg.At)
 		if m.paused {
 			return m, m.frameTick()
 		}
-		m.advanceBullets()
+		m.advanceBullets(elapsed)
 		return m, m.frameTick()
 	case durationDoneMsg:
 		return m, tea.Quit
@@ -144,7 +151,7 @@ func (m Model) firstBulletRow() int {
 	if len(m.bullets) == 0 {
 		return -1
 	}
-	return m.bullets[0].row
+	return int(math.Round(m.bullets[0].row))
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -156,7 +163,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "right", "l", "d":
 		m.playerCol = clampInt(m.playerCol+1, 1, m.boardWidth()-2)
 	case " ", "enter":
-		m.bullets = append(m.bullets, bullet{row: m.playerRow() - 1, col: m.playerCol})
+		m.bullets = append(m.bullets, bullet{row: float64(m.playerRow() - 1), col: m.playerCol})
 	case "p", "esc":
 		m.paused = !m.paused
 	}
@@ -164,12 +171,28 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) frameTick() tea.Cmd {
-	if m.interval <= 0 {
+	if m.frameInterval <= 0 {
 		return nil
 	}
-	return tea.Tick(m.interval, func(t time.Time) tea.Msg {
+	return tea.Tick(m.frameInterval, func(t time.Time) tea.Msg {
 		return FrameMsg{At: t}
 	})
+}
+
+func (m *Model) frameElapsed(at time.Time) time.Duration {
+	if m.lastFrame.IsZero() {
+		m.lastFrame = at
+		return 0
+	}
+	elapsed := at.Sub(m.lastFrame)
+	m.lastFrame = at
+	if elapsed < 0 {
+		return 0
+	}
+	if elapsed > maxFrameElapsed {
+		return maxFrameElapsed
+	}
+	return elapsed
 }
 
 func (m Model) durationTimer() tea.Cmd {
@@ -181,10 +204,14 @@ func (m Model) durationTimer() tea.Cmd {
 	})
 }
 
-func (m *Model) advanceBullets() {
+func (m *Model) advanceBullets(elapsed time.Duration) {
+	if elapsed <= 0 {
+		return
+	}
+	distance := elapsed.Seconds() * bulletRowsPerSecond
 	kept := m.bullets[:0]
 	for _, b := range m.bullets {
-		b.row--
+		b.row -= distance
 		if b.row > 0 {
 			kept = append(kept, b)
 		}
@@ -220,8 +247,9 @@ func (m Model) board() [][]rune {
 		}
 	}
 	for _, bullet := range m.bullets {
-		if inBounds(bullet.row, bullet.col, width, height) {
-			board[bullet.row][bullet.col] = '|'
+		row := int(math.Round(bullet.row))
+		if inBounds(row, bullet.col, width, height) {
+			board[row][bullet.col] = '|'
 		}
 	}
 	board[m.playerRow()][m.playerCol] = '^'
