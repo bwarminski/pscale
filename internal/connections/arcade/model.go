@@ -124,12 +124,10 @@ func (m Model) WithDuration(duration time.Duration) Model {
 
 func (m Model) View() string {
 	var out strings.Builder
-	status := "live"
-	if m.paused {
-		status = "paused"
+	for _, line := range m.headerLines() {
+		out.WriteString(line)
+		out.WriteByte('\n')
 	}
-	fmt.Fprintf(&out, "%s / %s | read-only arcade | %s | score %d\n", m.target.Database, m.target.Branch, status, m.score)
-	fmt.Fprintf(&out, "connections %d | controls: a/d move, space fire, p pause, q quit\n", m.connectionCount())
 
 	board := m.board()
 	for i, row := range board {
@@ -139,6 +137,24 @@ func (m Model) View() string {
 		}
 	}
 	return out.String()
+}
+
+func (m Model) headerLines() []string {
+	status := "live"
+	if m.paused {
+		status = "paused"
+	}
+	if m.boardWidth() < 60 {
+		return []string{
+			fitLine(fmt.Sprintf("%s / %s", m.target.Database, m.target.Branch), m.boardWidth()),
+			fitLine(fmt.Sprintf("read-only arcade | %s | score %d", status, m.score), m.boardWidth()),
+			fitLine(fmt.Sprintf("%d conns | a/d move | space fire | p/q", m.connectionCount()), m.boardWidth()),
+		}
+	}
+	return []string{
+		fitLine(fmt.Sprintf("%s / %s | read-only arcade | %s | score %d", m.target.Database, m.target.Branch, status, m.score), m.boardWidth()),
+		fitLine(fmt.Sprintf("connections %d | controls: a/d move, space fire, p pause, q quit", m.connectionCount()), m.boardWidth()),
+	}
 }
 
 func (m Model) playerColumn() int {
@@ -263,7 +279,7 @@ func (m Model) boardWidth() int {
 }
 
 func (m Model) boardHeight() int {
-	return maxInt(m.height-2, 2)
+	return maxInt(m.height-len(m.headerLines()), 2)
 }
 
 func (m Model) playerRow() int {
@@ -289,6 +305,16 @@ func clampInt(v, min, max int) int {
 		return max
 	}
 	return v
+}
+
+func fitLine(s string, width int) string {
+	if len(s) <= width {
+		return s
+	}
+	if width <= 1 {
+		return s[:maxInt(width, 0)]
+	}
+	return s[:width-1] + "~"
 }
 
 func maxInt(a, b int) int {

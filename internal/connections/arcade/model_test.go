@@ -147,3 +147,22 @@ func TestViewFitsVisibleTerminalHeight(t *testing.T) {
 		c.Assert(lines[0], qt.Contains, "read-only arcade")
 	}
 }
+
+func TestViewFitsNarrowTerminalWidth(t *testing.T) {
+	c := qt.New(t)
+	model := NewModel(context.Background(), Target{Database: "db-specialist", Branch: "main"}, FixtureSnapshots())
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
+
+	view := updated.(Model).View()
+	lines := strings.Split(view, "\n")
+
+	for _, line := range lines {
+		c.Assert(len(line), qt.Not(qt.Equals), 0)
+		c.Assert(len(line) <= 40, qt.IsTrue, qt.Commentf("%q", line))
+	}
+	c.Assert(view, qt.Contains, "db-specialist / main")
+	c.Assert(view, qt.Contains, "read-only arcade")
+	c.Assert(view, qt.Contains, "score 0")
+	c.Assert(view, qt.Contains, "space fire")
+	c.Assert(view, qt.Contains, "p/q")
+}
