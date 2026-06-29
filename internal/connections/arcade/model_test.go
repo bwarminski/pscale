@@ -228,6 +228,7 @@ func TestQuietCruiseIncludesEmptyIdleAndSleepSnapshots(t *testing.T) {
 		connections []live.Connection
 	}{
 		{name: "empty"},
+		{name: "blank state", connections: []live.Connection{{PID: 10, Instance: "primary"}}},
 		{name: "idle", connections: []live.Connection{{PID: 10, Instance: "primary", State: " idle "}}},
 		{name: "sleep", connections: []live.Connection{{PID: 10, Instance: "primary", State: "SLEEP"}}},
 	} {
@@ -259,6 +260,42 @@ func TestActiveSnapshotShowsActivityDetectedWithoutEnemies(t *testing.T) {
 	c.Assert(view, qt.Not(qt.Contains), defaultGlyphSet().EnemyBasic)
 }
 
+func TestTitleRemainsVisibleUntilStartAcrossSnapshotStates(t *testing.T) {
+	tests := []struct {
+		name  string
+		model Model
+	}{
+		{
+			name:  "connecting",
+			model: resizeModel(t, NewModel(context.Background(), &arcadeClientStub{}, live.SortByDuration, Target{Database: "pgload", Branch: "main"}, time.Second), 80, 24),
+		},
+		{
+			name:  "activity",
+			model: newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{{PID: 10, Instance: "primary", State: "active"}}, live.SortByDuration)),
+		},
+		{
+			name: "refresh error with last good",
+			model: func() Model {
+				model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+				model.lastSnapshotError = "refresh failed"
+				return model
+			}(),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			forceUnicodeForTest(t)
+
+			view := stripANSI(tt.model.View())
+
+			c.Assert(view, qt.Contains, "PEWPEW")
+			c.Assert(view, qt.Contains, "PRESS ENTER")
+		})
+	}
+}
+
 func TestInitialViewShowsTitleAndStartAffordance(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
@@ -268,6 +305,24 @@ func TestInitialViewShowsTitleAndStartAffordance(t *testing.T) {
 	c.Assert(view, qt.Contains, "PEWPEW")
 	c.Assert(view, qt.Contains, "PRESS ENTER")
 	c.Assert(view, qt.Contains, "READ-ONLY")
+}
+
+func TestCruiseHUDOmitsCombatLabelsAndFireDoesNotCreateBullets(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Not(qt.Contains), "SCORE")
+	c.Assert(view, qt.Not(qt.Contains), "FIRE")
+
+	space := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
+	enter := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEnter})
+
+	c.Assert(space.bulletCount(), qt.Equals, 0)
+	c.Assert(enter.bulletCount(), qt.Equals, 0)
 }
 
 func TestCruiseStarfieldMovesAcrossFrames(t *testing.T) {
@@ -395,30 +450,26 @@ func TestModelMovementStaysWithinBoard(t *testing.T) {
 	c.Assert(model.playerColumn(), qt.Equals, model.boardWidth()-2)
 }
 
-func TestModelFireCreatesBulletAndFrameMovesIt(t *testing.T) {
+func TestModelFireKeysDoNotCreateBulletsInCruise(t *testing.T) {
+	c := qt.New(t)
+	model := newTestModel(t, 40, 16)
+	model.titleVisible = false
+
+	space := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
+	enter := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEnter})
+
+	c.Assert(space.bulletCount(), qt.Equals, 0)
+	c.Assert(enter.bulletCount(), qt.Equals, 0)
+}
+
+func TestModelFrameMessagesAdvanceCruiseAnimation(t *testing.T) {
 	c := qt.New(t)
 	model := newTestModel(t, 40, 16)
 
-	fired := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
-	c.Assert(fired.bulletCount(), qt.Equals, 1)
-	startRow := fired.firstBulletRow()
-
-	updated := updateFrame(t, fired, time.Unix(1, 0))
+	updated := updateFrame(t, model, time.Unix(1, 0))
 	updated = updateFrame(t, updated, time.Unix(1, int64(100*time.Millisecond)))
 
-	c.Assert(updated.bulletCount(), qt.Equals, 1)
-	c.Assert(updated.firstBulletRow() < startRow, qt.IsTrue)
-}
-
-func TestModelFrameMovementUsesElapsedTime(t *testing.T) {
-	c := qt.New(t)
-	delta100ms := bulletDeltaAfter(t, 100*time.Millisecond)
-	delta200ms := bulletDeltaAfter(t, 200*time.Millisecond)
-
-	c.Assert(delta100ms > 0, qt.IsTrue)
-	c.Assert(delta200ms > delta100ms, qt.IsTrue)
-	c.Assert(delta200ms > delta100ms*1.9, qt.IsTrue)
-	c.Assert(delta200ms < delta100ms*2.1, qt.IsTrue)
+	c.Assert(updated.frameBucket, qt.Equals, model.frameBucket+2)
 }
 
 func TestModelPauseKeysTogglePause(t *testing.T) {
@@ -444,40 +495,36 @@ func TestModelPauseKeysTogglePause(t *testing.T) {
 	}
 }
 
-func TestModelPauseStopsAndResumesFrameMovement(t *testing.T) {
+func TestModelPauseStopsAndResumesFrameAnimation(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	model := newTestModel(t, 40, 16)
-	model = updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
 	paused := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEsc})
-	startRow := paused.firstBulletRow()
+	startBucket := paused.frameBucket
 
 	updated := updateFrame(t, paused, time.Unix(1, 0))
 
-	c.Assert(updated.firstBulletRow(), qt.Equals, startRow)
+	c.Assert(updated.frameBucket, qt.Equals, startBucket)
 	c.Assert(stripANSI(updated.View()), qt.Contains, "PAUSED")
 
 	resumed := updateKey(t, updated, tea.KeyMsg{Type: tea.KeyEsc})
 	updated = updateFrame(t, resumed, time.Unix(1, int64(100*time.Millisecond)))
 
-	c.Assert(updated.firstBulletRow() < startRow, qt.IsTrue)
+	c.Assert(updated.frameBucket, qt.Equals, startBucket+1)
 }
 
 func TestModelPausedTimeDoesNotAccumulateIntoResume(t *testing.T) {
 	c := qt.New(t)
 	model := newTestModel(t, 40, 16)
-	fired := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
-	startRow := float64(fired.bullets[0].row)
+	startBucket := model.frameBucket
 
-	updated := updateFrame(t, fired, time.Unix(1, 0))
+	updated := updateFrame(t, model, time.Unix(1, 0))
 	updated = updateKey(t, updated, tea.KeyMsg{Type: tea.KeyEsc})
 	updated = updateFrame(t, updated, time.Unix(3, 0))
 	updated = updateKey(t, updated, tea.KeyMsg{Type: tea.KeyEsc})
 	updated = updateFrame(t, updated, time.Unix(3, int64(100*time.Millisecond)))
 
-	resumedDelta := startRow - float64(updated.bullets[0].row)
-	c.Assert(resumedDelta > 0, qt.IsTrue)
-	c.Assert(resumedDelta < bulletDeltaAfter(t, 200*time.Millisecond), qt.IsTrue)
+	c.Assert(updated.frameBucket, qt.Equals, startBucket+2)
 }
 
 func TestModelQuitReturnsCommand(t *testing.T) {
@@ -532,8 +579,6 @@ func TestViewFitsNarrowTerminalWidth(t *testing.T) {
 	}
 	c.Assert(view, qt.Contains, "DB-SPECIALIST")
 	c.Assert(view, qt.Contains, "READ-ONLY")
-	c.Assert(view, qt.Contains, "SCORE 000000")
-	c.Assert(view, qt.Contains, "SPACE")
 	c.Assert(view, qt.Contains, "ESC/Q")
 }
 
@@ -552,9 +597,10 @@ func TestViewUsesANSIStyleAndStrippedOutputStaysMeaningful(t *testing.T) {
 	c.Assert(stripped, qt.Contains, "DB-SPECIALIST")
 	c.Assert(stripped, qt.Contains, "MAIN")
 	c.Assert(stripped, qt.Contains, "READ-ONLY")
-	c.Assert(stripped, qt.Contains, "SCORE 000000")
+	c.Assert(stripped, qt.Not(qt.Contains), "SCORE")
+	c.Assert(stripped, qt.Not(qt.Contains), "FIRE")
 	c.Assert(stripped, qt.Contains, glyphs.Player)
-	c.Assert(stripped, qt.Contains, glyphs.Bullet)
+	c.Assert(stripped, qt.Not(qt.Contains), glyphs.Bullet)
 }
 
 func TestCoreGlyphsAreOneCellWide(t *testing.T) {

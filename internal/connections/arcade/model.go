@@ -214,13 +214,13 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "right", "l", "d":
 		m.playerCol = clampInt(m.playerCol+1, 1, m.boardWidth()-2)
 	case " ":
-		m.bullets = append(m.bullets, bullet{row: float64(m.playerRow() - 1), col: m.playerCol})
+		return m, nil
 	case "enter":
 		if m.titleVisible {
 			m.titleVisible = false
 			return m, nil
 		}
-		m.bullets = append(m.bullets, bullet{row: float64(m.playerRow() - 1), col: m.playerCol})
+		return m, nil
 	case "p", "esc":
 		m.paused = !m.paused
 	}
@@ -236,7 +236,7 @@ func (m Model) cruiseStatus() cruiseStatus {
 	}
 	for _, conn := range m.lastSnapshot.Connections {
 		state := strings.ToLower(strings.TrimSpace(conn.State))
-		if state != "idle" && state != "sleep" {
+		if state != "" && state != "idle" && state != "sleep" {
 			return cruiseActivity
 		}
 	}

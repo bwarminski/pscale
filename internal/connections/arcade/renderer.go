@@ -3,7 +3,6 @@ package arcade
 import (
 	"fmt"
 	"hash/fnv"
-	"math"
 	"os"
 	"strings"
 
@@ -154,9 +153,7 @@ func (r renderer) headerLines(m Model) []string {
 			fitStyledLine(r.styles.HUDValue.Render(fmt.Sprintf("%s  %s", target, branch)), width),
 			fitStyledLine(strings.Join([]string{
 				r.styles.Safety.Render("READ-ONLY"),
-				r.styles.Score.Render(fmt.Sprintf("SCORE %06d", m.score)),
 				r.styles.HUDLabel.Render("A/D"),
-				r.styles.HUDLabel.Render("SPACE"),
 				r.styles.HUDLabel.Render("ESC/Q"),
 			}, " "), width),
 			fitStyledLine(statusStyle.Render(status), width),
@@ -170,12 +167,10 @@ func (r renderer) headerLines(m Model) []string {
 			r.styles.HUDValue.Render(fmt.Sprintf("%-10s", branch)),
 			r.styles.Safety.Render("READ-ONLY"),
 			statusStyle.Render(status),
-			r.styles.Score.Render(fmt.Sprintf("SCORE %06d", m.score)),
 		}, "  "), width),
 		fitStyledLine(strings.Join([]string{
 			r.styles.HUDLabel.Render(connectionHUDText(m, true)),
 			r.styles.HUDLabel.Render("A/D MOVE"),
-			r.styles.HUDLabel.Render("SPACE FIRE"),
 			r.styles.HUDLabel.Render("ESC PAUSE"),
 			r.styles.HUDLabel.Render("Q QUIT"),
 		}, "   "), width),
@@ -251,11 +246,6 @@ func (r renderer) cell(m Model, row, col, width, height int) string {
 	if inBounds(row, col, width, height) && row == m.playerRow() && col == m.playerCol {
 		return r.styles.Player.Render(r.glyphs.Player)
 	}
-	for _, bullet := range m.bullets {
-		if row == int(math.Round(bullet.row)) && col == bullet.col {
-			return r.styles.Bullet.Render(r.glyphs.Bullet)
-		}
-	}
 	for _, enemy := range m.enemies {
 		if row == enemy.row && col == enemy.col {
 			return r.styles.Enemy.Render(r.glyphs.EnemyBasic)
@@ -273,7 +263,7 @@ func (r renderer) cell(m Model, row, col, width, height int) string {
 }
 
 func (r renderer) titleCell(m Model, row, col, width, height int) (string, bool) {
-	if !m.titleVisible || m.cruiseStatus() != cruiseQuiet {
+	if !m.titleVisible {
 		return "", false
 	}
 	titleRows := []struct {
