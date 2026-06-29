@@ -31,7 +31,6 @@ func TestModelInitialViewShowsTargetAndReadOnlyMode(t *testing.T) {
 	c.Assert(view, qt.Contains, "MAIN")
 	c.Assert(view, qt.Contains, "READ-ONLY")
 	c.Assert(view, qt.Contains, glyphs.Player)
-	c.Assert(view, qt.Contains, glyphs.EnemyBasic)
 }
 
 func TestModelInitFetchesInitialSnapshot(t *testing.T) {
@@ -164,6 +163,23 @@ func TestModelInitialDegradedSnapshotCanRender(t *testing.T) {
 	c.Assert(model.consecutiveErrors, qt.Equals, 1)
 	c.Assert(model.lastSnapshotError, qt.Not(qt.Equals), "")
 	c.Assert(stripANSI(model.View()), qt.Contains, "CONNECTIONS 001")
+}
+
+func TestModelSnapshotDoesNotCreateEnemies(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = resizeModel(t, updated.(Model), 80, 24)
+
+	c.Assert(model.hasSnapshot, qt.IsTrue)
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+	c.Assert(model.enemies, qt.HasLen, 0)
+	c.Assert(stripANSI(model.View()), qt.Not(qt.Contains), defaultGlyphSet().EnemyBasic)
 }
 
 func TestModelMovementAliasesMovePlayer(t *testing.T) {
@@ -367,7 +383,6 @@ func TestViewUsesANSIStyleAndStrippedOutputStaysMeaningful(t *testing.T) {
 	c.Assert(stripped, qt.Contains, "READ-ONLY")
 	c.Assert(stripped, qt.Contains, "SCORE 000000")
 	c.Assert(stripped, qt.Contains, glyphs.Player)
-	c.Assert(stripped, qt.Contains, glyphs.EnemyBasic)
 	c.Assert(stripped, qt.Contains, glyphs.Bullet)
 }
 
@@ -416,7 +431,6 @@ func TestASCIIRendererUsesFallbackGlyphs(t *testing.T) {
 	view := stripANSI(newRenderer(rendererOptions{ASCII: true}).render(updated))
 
 	c.Assert(view, qt.Contains, "A")
-	c.Assert(view, qt.Contains, "W")
 	c.Assert(view, qt.Contains, "|")
 	c.Assert(view, qt.Contains, ".")
 	c.Assert(view, qt.Not(qt.Contains), "▲")
@@ -453,11 +467,10 @@ func TestStarfieldStaysSparseOnLargeBoard(t *testing.T) {
 	c.Assert(dimStars+brightStars < boardCells*3/100, qt.IsTrue, qt.Commentf("stars=%d cells=%d", dimStars+brightStars, boardCells))
 	c.Assert(dimStars > brightStars, qt.IsTrue, qt.Commentf("dim=%d bright=%d", dimStars, brightStars))
 	c.Assert(brightStars > 0, qt.IsTrue, qt.Commentf("bright stars=%d", brightStars))
-	c.Assert(strings.Count(view, glyphs.EnemyBasic), qt.Equals, len(updated.enemies))
 	c.Assert(strings.Count(view, glyphs.Player), qt.Equals, 1)
 }
 
-func TestStarfieldAvoidsInitialFormationAndPlayerLane(t *testing.T) {
+func TestStarfieldAvoidsPlayerLane(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	rendered := newTestModelWithTarget(t, Target{Database: "db-specialist", Branch: "main"}, 100, 28)
@@ -465,15 +478,6 @@ func TestStarfieldAvoidsInitialFormationAndPlayerLane(t *testing.T) {
 
 	lines := strings.Split(stripANSI(rendered.View()), "\n")
 	boardTop := rendered.headerLineCount()
-	for _, enemy := range rendered.enemies {
-		for row := enemy.row - 1; row <= enemy.row+1; row++ {
-			for col := enemy.col - 2; col <= enemy.col+2; col++ {
-				cell := string([]rune(lines[boardTop+row])[col])
-				c.Assert(cell, qt.Not(qt.Equals), glyphs.StarDim, qt.Commentf("row=%d col=%d", row, col))
-				c.Assert(cell, qt.Not(qt.Equals), glyphs.StarBright, qt.Commentf("row=%d col=%d", row, col))
-			}
-		}
-	}
 	for row := rendered.playerRow() - 2; row <= rendered.playerRow(); row++ {
 		for col := rendered.playerCol - 2; col <= rendered.playerCol+2; col++ {
 			cell := string([]rune(lines[boardTop+row])[col])

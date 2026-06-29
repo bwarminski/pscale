@@ -119,7 +119,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = maxInt(msg.Width, minBoardWidth)
 		m.height = maxInt(msg.Height, 4)
 		m.playerCol = clampInt(m.playerCol, 1, m.boardWidth()-2)
-		m.placeSnapshotEnemies()
 		return m, nil
 	case snapshotTickMsg:
 		if m.client == nil {
@@ -149,7 +148,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.lastSnapshot = msg.list
 		m.hasSnapshot = true
-		m.placeSnapshotEnemies()
 		return m, nil
 	case tea.KeyMsg:
 		return m.handleKey(msg)
@@ -272,24 +270,6 @@ func (m *Model) advanceBullets(elapsed time.Duration) {
 		}
 	}
 	m.bullets = kept
-}
-
-func (m *Model) placeSnapshotEnemies() {
-	if !m.hasSnapshot || len(m.lastSnapshot.Connections) == 0 {
-		m.enemies = nil
-		return
-	}
-	count := len(m.lastSnapshot.Connections)
-	if count > 7 {
-		count = 7
-	}
-	row := clampInt(3, 1, m.boardHeight()-2)
-	step := maxInt(1, (m.boardWidth()-2)/(count+1))
-	m.enemies = m.enemies[:0]
-	for i := 0; i < count; i++ {
-		col := clampInt(1+step*(i+1), 1, m.boardWidth()-2)
-		m.enemies = append(m.enemies, enemy{row: row, col: col})
-	}
 }
 
 func (m Model) boardWidth() int {

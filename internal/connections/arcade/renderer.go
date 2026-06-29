@@ -219,9 +219,6 @@ func (r renderer) cell(m Model, row, col, width, height int) string {
 		if row == enemy.row && col == enemy.col {
 			return r.styles.Enemy.Render(r.glyphs.EnemyBasic)
 		}
-		if row >= enemy.row-1 && row <= enemy.row+1 && col >= enemy.col-2 && col <= enemy.col+2 {
-			return " "
-		}
 	}
 	star := r.star(m.target, row, col, width, height)
 	switch star {

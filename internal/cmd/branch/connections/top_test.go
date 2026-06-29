@@ -843,6 +843,14 @@ func TestTopCmdInteractiveCaptureStartsEnabled(t *testing.T) {
 	c.Assert(records[0]["type"], qt.Equals, "capture_start")
 }
 
+func TestFetchInitialTopModelScansBatchChildren(t *testing.T) {
+	c := qt.New(t)
+
+	updated := fetchInitialTopModel(t, batchOrderTestModel{})
+
+	c.Assert(updated.(batchOrderTestModel).fetched, qt.IsTrue)
+}
+
 func TestTopCmdInteractiveToggleCaptureCreatesDefaultFile(t *testing.T) {
 	c := qt.New(t)
 	restoreTTY := setPrinterTTY(t, true)
@@ -990,19 +998,30 @@ func writeVitessShardedKeyspaceResponse(w http.ResponseWriter) {
 func fetchInitialTopModel(t *testing.T, model tea.Model) tea.Model {
 	t.Helper()
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 200, Height: 24})
-	cmd := updated.Init()
-	if cmd == nil {
-		return updated
-	}
-	msg := cmd()
-	if batch, ok := msg.(tea.BatchMsg); ok {
-		if len(batch) == 0 {
-			return updated
+	return runImmediateCommands(t, updated, updated.Init())
+}
+
+func runImmediateCommands(t *testing.T, model tea.Model, cmd tea.Cmd) tea.Model {
+	t.Helper()
+	cmds := []tea.Cmd{cmd}
+	for steps := 0; len(cmds) > 0 && steps < 20; steps++ {
+		next := cmds[0]
+		cmds = cmds[1:]
+		msg, ok := commandMsg(t, next)
+		if !ok {
+			continue
 		}
-		msg = batch[0]()
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			cmds = append(cmds, batch...)
+			continue
+		}
+		var updateCmd tea.Cmd
+		model, updateCmd = model.Update(msg)
+		if updateCmd != nil {
+			cmds = append(cmds, updateCmd)
+		}
 	}
-	updated, _ = updated.Update(msg)
-	return updated
+	return model
 }
 
 func runModelCommandUntil(t *testing.T, model tea.Model, cmd tea.Cmd, done func(tea.Model) bool) tea.Model {
@@ -1060,6 +1079,35 @@ func stripANSITopTest(s string) string {
 		"\x1b[1m", "",
 		"\x1b[2m", "",
 	).Replace(ansi.Strip(s))
+}
+
+type batchOrderTestModel struct {
+	fetched bool
+}
+
+type batchOrderIgnoredMsg struct{}
+
+type batchOrderFetchedMsg struct{}
+
+func (m batchOrderTestModel) Init() tea.Cmd {
+	return tea.Batch(
+		func() tea.Msg { return batchOrderIgnoredMsg{} },
+		func() tea.Msg { return batchOrderFetchedMsg{} },
+	)
+}
+
+func (m batchOrderTestModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg.(type) {
+	case tea.WindowSizeMsg:
+		return m, nil
+	case batchOrderFetchedMsg:
+		m.fetched = true
+	}
+	return m, nil
+}
+
+func (m batchOrderTestModel) View() string {
+	return ""
 }
 
 func setSelectTargetForTest(t *testing.T, fn func(string, []string) (string, error)) func() {
