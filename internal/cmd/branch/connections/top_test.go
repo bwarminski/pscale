@@ -18,6 +18,7 @@ import (
 	"github.com/planetscale/cli/internal/cmdutil"
 	"github.com/planetscale/cli/internal/config"
 	live "github.com/planetscale/cli/internal/connections"
+	arcade "github.com/planetscale/cli/internal/connections/arcade"
 	"github.com/planetscale/cli/internal/mock"
 	"github.com/planetscale/cli/internal/printer"
 	ps "github.com/planetscale/planetscale-go/planetscale"
@@ -216,6 +217,143 @@ func TestTopCmdRunEHeadlessHappyPathWritesCaptureHeaderAndCapture(t *testing.T) 
 	info, err := os.Stat(capture)
 	c.Assert(err, qt.IsNil)
 	c.Assert(info.Mode().Perm(), qt.Equals, os.FileMode(0o600))
+}
+
+func TestTopCmdPewPewFlagIsHidden(t *testing.T) {
+	c := qt.New(t)
+	cmd := testTopCmd(&cmdutil.Helper{Config: &config.Config{}})
+
+	flag := cmd.Flags().Lookup("pewpew")
+
+	c.Assert(flag, qt.Not(qt.IsNil))
+	c.Assert(flag.Hidden, qt.IsTrue)
+}
+
+func TestTopCmdHelpOmitsPewPew(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	cmd := testTopCmd(&cmdutil.Helper{Config: &config.Config{}})
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--help"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(out.String(), qt.Not(qt.Contains), "--pewpew")
+}
+
+func TestTopCmdPewPewValidation(t *testing.T) {
+	capture := filepath.Join(t.TempDir(), "trace.jsonl")
+	tests := []struct {
+		name    string
+		engine  ps.DatabaseEngine
+		tty     bool
+		args    []string
+		wantErr string
+	}{
+		{
+			name:    "requires tty",
+			engine:  ps.DatabaseEngineMySQL,
+			tty:     false,
+			args:    []string{"shop", "main", "--pewpew"},
+			wantErr: "--pewpew requires an interactive terminal",
+		},
+		{
+			name:    "rejects capture interactive",
+			engine:  ps.DatabaseEngineMySQL,
+			tty:     true,
+			args:    []string{"shop", "main", "--pewpew", "--capture", capture},
+			wantErr: "--pewpew cannot be combined with --capture",
+		},
+		{
+			name:    "rejects capture headless",
+			engine:  ps.DatabaseEngineMySQL,
+			tty:     false,
+			args:    []string{"shop", "main", "--pewpew", "--capture", capture},
+			wantErr: "--pewpew cannot be combined with --capture",
+		},
+		{
+			name:    "rejects instance filter",
+			engine:  ps.DatabaseEnginePostgres,
+			tty:     true,
+			args:    []string{"pgload", "main", "--pewpew", "--instance", "primary"},
+			wantErr: "--pewpew cannot be combined with --instance or --role",
+		},
+		{
+			name:    "rejects role filter",
+			engine:  ps.DatabaseEnginePostgres,
+			tty:     true,
+			args:    []string{"pgload", "main", "--pewpew", "--role", "primary"},
+			wantErr: "--pewpew cannot be combined with --instance or --role",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			restoreTTY := setPrinterTTY(t, tt.tty)
+			defer restoreTTY()
+			cmd := topCmdForServerAndEngine("http://example.invalid", tt.engine, &bytes.Buffer{})
+			cmd.SetArgs(tt.args)
+
+			err := cmd.Execute()
+
+			c.Assert(err, qt.ErrorMatches, tt.wantErr)
+		})
+	}
+}
+
+func TestTopCmdInteractivePewPewLaunchesArcade(t *testing.T) {
+	c := qt.New(t)
+
+	capturedModel, err := runInteractiveTopAndCaptureModel(t, ps.DatabaseEnginePostgres, "pgload", "main", "--pewpew")
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(capturedModel, qt.Not(qt.IsNil))
+	c.Assert(isArcadeModel(capturedModel), qt.IsTrue)
+}
+
+func TestTopCmdInteractivePewPewAcceptsRefreshInterval(t *testing.T) {
+	c := qt.New(t)
+
+	capturedModel, err := runInteractiveTopAndCaptureModel(t, ps.DatabaseEnginePostgres, "pgload", "main", "--pewpew", "--interval", "1s")
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(capturedModel, qt.Not(qt.IsNil))
+	c.Assert(isArcadeModel(capturedModel), qt.IsTrue)
+}
+
+func TestTopCmdInteractivePewPewLaunchesWithoutPreflight(t *testing.T) {
+	c := qt.New(t)
+	restoreTTY := setPrinterTTY(t, true)
+	defer restoreTTY()
+	var capturedModel tea.Model
+	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
+		capturedModel = model
+		return nil
+	})
+	defer restoreProgram()
+	server := liveConnectionsServerForTop(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("unexpected connections request: %s", r.URL.String())
+	})
+	cmd := topCmdForServerAndEngine(server.URL, ps.DatabaseEngineMySQL, &bytes.Buffer{})
+	cmd.SetArgs([]string{"shop", "main", "--pewpew"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(capturedModel, qt.Not(qt.IsNil))
+	c.Assert(isArcadeModel(capturedModel), qt.IsTrue)
+}
+
+func TestTopCmdInteractiveWithoutPewPewKeepsConnectionsTUI(t *testing.T) {
+	c := qt.New(t)
+
+	capturedModel, err := runInteractiveTopAndCaptureModel(t, ps.DatabaseEnginePostgres, "pgload", "main")
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(capturedModel, qt.Not(qt.IsNil))
+	c.Assert(isArcadeModel(capturedModel), qt.IsFalse)
 }
 
 func TestTopCmdRunERecordsRoleFilterInCaptureHeader(t *testing.T) {
@@ -671,6 +809,33 @@ func setRunTeaProgram(t *testing.T, run func(tea.Model, ...tea.ProgramOption) er
 	previous := runTeaProgram
 	runTeaProgram = run
 	return func() { runTeaProgram = previous }
+}
+
+func runInteractiveTopAndCaptureModel(t *testing.T, engine ps.DatabaseEngine, args ...string) (tea.Model, error) {
+	t.Helper()
+	restoreTTY := setPrinterTTY(t, true)
+	t.Cleanup(restoreTTY)
+	var capturedModel tea.Model
+	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
+		capturedModel = model
+		return nil
+	})
+	t.Cleanup(restoreProgram)
+	server := liveConnectionsServer(t, sampleTopResponse())
+	cmd := topCmdForServerAndEngine(server.URL, engine, &bytes.Buffer{})
+	cmd.SetArgs(args)
+
+	err := cmd.Execute()
+	return capturedModel, err
+}
+
+func isArcadeModel(model tea.Model) bool {
+	switch model.(type) {
+	case arcade.Model, *arcade.Model:
+		return true
+	default:
+		return false
+	}
 }
 
 func liveConnectionsServer(t *testing.T, body string) *httptest.Server {

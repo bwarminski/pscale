@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/planetscale/cli/internal/cmdutil"
 	live "github.com/planetscale/cli/internal/connections"
+	"github.com/planetscale/cli/internal/connections/arcade"
 	"github.com/planetscale/cli/internal/connections/history"
 	"github.com/planetscale/cli/internal/connections/tui"
 	"github.com/planetscale/cli/internal/printer"
@@ -49,6 +50,19 @@ the server reports available targets.`,
 			}
 			if flags.duration < 0 {
 				return errors.New("--duration must not be negative")
+			}
+			if flags.pewpew && flags.capture != "" {
+				return errors.New("--pewpew cannot be combined with --capture")
+			}
+			if flags.pewpew && flags.replay != "" {
+				return errors.New("--pewpew cannot be combined with --replay")
+			}
+			if flags.pewpew && (flags.instance != "" || flags.role != "") {
+				// --pewpew is branch-scoped so blockers and blocked sessions are not split across filtered instances or roles.
+				return errors.New("--pewpew cannot be combined with --instance or --role")
+			}
+			if flags.pewpew && !isHumanMode(ch) {
+				return errors.New("--pewpew requires an interactive terminal")
 			}
 			if flags.replay != "" && flags.capture != "" {
 				return errors.New("--replay cannot be combined with --capture")
@@ -87,6 +101,8 @@ the server reports available targets.`,
 	cmd.Flags().StringVar(&flags.role, "role", "", "Filter the live view to rows whose instance role is primary or replica.")
 	cmd.Flags().StringVar(&flags.keyspace, "keyspace", "", "Vitess keyspace to target.")
 	cmd.Flags().StringVar(&flags.shard, "shard", "", "Vitess shard to target.")
+	cmd.Flags().BoolVar(&flags.pewpew, "pewpew", false, "Launch the read-only arcade view.")
+	_ = cmd.Flags().MarkHidden("pewpew")
 
 	return cmd
 }
@@ -100,6 +116,7 @@ type topFlags struct {
 	role     string
 	keyspace string
 	shard    string
+	pewpew   bool
 }
 
 func (f topFlags) filter() connectionFilter {
@@ -127,6 +144,19 @@ func runTop(ctx context.Context, cmd *cobra.Command, ch *cmdutil.Helper, args []
 	request, err := newTopRequest(ctx, ch, args, flags)
 	if err != nil {
 		return err
+	}
+
+	if request.Interactive && flags.pewpew {
+		if request.Filter.active() {
+			fmt.Fprintln(cmd.ErrOrStderr(), request.Filter.describe())
+		}
+		target := flags.target()
+		return runArcade(ctx, arcade.Target{
+			Database: request.Database,
+			Branch:   request.Branch,
+			Keyspace: target.Keyspace,
+			Shard:    target.Shard,
+		}, flags.duration)
 	}
 
 	source, err := newTopSource(ctx, ch, request)
@@ -342,6 +372,14 @@ func runInteractive(ctx context.Context, client tui.ConnectionsClient, duration,
 	if control != nil {
 		model = model.WithCaptureControl(control)
 	}
+	return runTeaProgram(model, tea.WithAltScreen(), tea.WithContext(runCtx))
+}
+
+func runArcade(ctx context.Context, target arcade.Target, duration time.Duration) error {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	model := arcade.NewModel(runCtx, target, arcade.FixtureSnapshots()).WithDuration(duration)
 	return runTeaProgram(model, tea.WithAltScreen(), tea.WithContext(runCtx))
 }
 

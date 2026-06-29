@@ -1,0 +1,293 @@
+package arcade
+
+import (
+	"fmt"
+	"hash/fnv"
+	"math"
+	"os"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+type GlyphSet struct {
+	Player           string
+	PlayerThrust     string
+	EnemyBasic       string
+	Bullet           string
+	StarDim          string
+	StarBright       string
+	FrameHorizontal  string
+	FrameVertical    string
+	FrameTopLeft     string
+	FrameTopRight    string
+	FrameBottomLeft  string
+	FrameBottomRight string
+}
+
+func (g GlyphSet) all() []string {
+	return []string{
+		g.Player,
+		g.PlayerThrust,
+		g.EnemyBasic,
+		g.Bullet,
+		g.StarDim,
+		g.StarBright,
+		g.FrameHorizontal,
+		g.FrameVertical,
+		g.FrameTopLeft,
+		g.FrameTopRight,
+		g.FrameBottomLeft,
+		g.FrameBottomRight,
+	}
+}
+
+type Styles struct {
+	Frame    lipgloss.Style
+	Player   lipgloss.Style
+	Enemy    lipgloss.Style
+	Bullet   lipgloss.Style
+	StarDim  lipgloss.Style
+	StarHot  lipgloss.Style
+	HUDLabel lipgloss.Style
+	HUDValue lipgloss.Style
+	Score    lipgloss.Style
+	Safety   lipgloss.Style
+	Status   lipgloss.Style
+}
+
+type rendererOptions struct {
+	ASCII bool
+}
+
+type renderer struct {
+	glyphs GlyphSet
+	styles Styles
+}
+
+func newRenderer(options rendererOptions) renderer {
+	glyphs := defaultGlyphSet()
+	if options.ASCII {
+		glyphs = asciiGlyphSet()
+	}
+	return renderer{
+		glyphs: glyphs,
+		styles: defaultStyles(),
+	}
+}
+
+func defaultGlyphSet() GlyphSet {
+	return GlyphSet{
+		Player:           "▲",
+		PlayerThrust:     "╵",
+		EnemyBasic:       "◆",
+		Bullet:           "•",
+		StarDim:          ".",
+		StarBright:       "·",
+		FrameHorizontal:  "═",
+		FrameVertical:    "║",
+		FrameTopLeft:     "╔",
+		FrameTopRight:    "╗",
+		FrameBottomLeft:  "╚",
+		FrameBottomRight: "╝",
+	}
+}
+
+func asciiGlyphSet() GlyphSet {
+	return GlyphSet{
+		Player:           "A",
+		PlayerThrust:     "|",
+		EnemyBasic:       "W",
+		Bullet:           "|",
+		StarDim:          ".",
+		StarBright:       "*",
+		FrameHorizontal:  "-",
+		FrameVertical:    "|",
+		FrameTopLeft:     "+",
+		FrameTopRight:    "+",
+		FrameBottomLeft:  "+",
+		FrameBottomRight: "+",
+	}
+}
+
+func defaultStyles() Styles {
+	return Styles{
+		Frame:    lipgloss.NewStyle().Foreground(lipgloss.Color("63")).Faint(true),
+		Player:   lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
+		Enemy:    lipgloss.NewStyle().Foreground(lipgloss.Color("201")).Bold(true),
+		Bullet:   lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Bold(true),
+		StarDim:  lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Faint(true),
+		StarHot:  lipgloss.NewStyle().Foreground(lipgloss.Color("250")).Bold(true),
+		HUDLabel: lipgloss.NewStyle().Foreground(lipgloss.Color("45")).Bold(true),
+		HUDValue: lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
+		Score:    lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Bold(true),
+		Safety:   lipgloss.NewStyle().Foreground(lipgloss.Color("118")).Bold(true),
+		Status:   lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
+	}
+}
+
+func (r renderer) render(m Model) string {
+	lines := r.headerLines(m)
+	lines = append(lines, r.boardLines(m)...)
+	return strings.Join(lines, "\n")
+}
+
+func (r renderer) headerLines(m Model) []string {
+	status := "LIVE"
+	statusStyle := r.styles.Status
+	if m.paused {
+		status = "PAUSED"
+		statusStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
+	}
+	target := strings.ToUpper(m.target.Database)
+	branch := strings.ToUpper(m.target.Branch)
+	width := m.boardWidth()
+
+	if width < 60 {
+		return []string{
+			fitStyledLine(r.styles.HUDValue.Render(fmt.Sprintf("%s  %s", target, branch)), width),
+			fitStyledLine(strings.Join([]string{
+				r.styles.Safety.Render("READ-ONLY"),
+				statusStyle.Render(status),
+				r.styles.Score.Render(fmt.Sprintf("SCORE %06d", m.score)),
+			}, "  "), width),
+			fitStyledLine(strings.Join([]string{
+				r.styles.HUDLabel.Render(fmt.Sprintf("%03d CONNS", m.connectionCount())),
+				r.styles.HUDLabel.Render("A/D"),
+				r.styles.HUDLabel.Render("SPACE"),
+				r.styles.HUDLabel.Render("ESC/Q"),
+			}, " | "), width),
+		}
+	}
+
+	return []string{
+		fitStyledLine(strings.Join([]string{
+			r.styles.HUDValue.Render(fmt.Sprintf("%-14s", target)),
+			r.styles.HUDValue.Render(fmt.Sprintf("%-10s", branch)),
+			r.styles.Safety.Render("READ-ONLY"),
+			statusStyle.Render(status),
+			r.styles.Score.Render(fmt.Sprintf("SCORE %06d", m.score)),
+		}, "  "), width),
+		fitStyledLine(strings.Join([]string{
+			r.styles.HUDLabel.Render(fmt.Sprintf("CONNECTIONS %03d", m.connectionCount())),
+			r.styles.HUDLabel.Render("A/D MOVE"),
+			r.styles.HUDLabel.Render("SPACE FIRE"),
+			r.styles.HUDLabel.Render("ESC PAUSE"),
+			r.styles.HUDLabel.Render("Q QUIT"),
+		}, "   "), width),
+	}
+}
+
+func (r renderer) boardLines(m Model) []string {
+	width := m.boardWidth()
+	height := m.boardHeight()
+	lines := make([]string, 0, height)
+	lines = append(lines, r.frameLine(r.glyphs.FrameTopLeft, r.glyphs.FrameTopRight, width))
+	for row := 1; row < height-1; row++ {
+		var line strings.Builder
+		line.WriteString(r.styles.Frame.Render(r.glyphs.FrameVertical))
+		for col := 1; col < width-1; col++ {
+			line.WriteString(r.cell(m, row, col, width, height))
+		}
+		line.WriteString(r.styles.Frame.Render(r.glyphs.FrameVertical))
+		lines = append(lines, fitStyledLine(line.String(), width))
+	}
+	if height > 1 {
+		lines = append(lines, r.frameLine(r.glyphs.FrameBottomLeft, r.glyphs.FrameBottomRight, width))
+	}
+	return lines
+}
+
+func (r renderer) frameLine(left, right string, width int) string {
+	if width <= 1 {
+		return fitStyledLine(r.styles.Frame.Render(left), width)
+	}
+	return r.styles.Frame.Render(left + strings.Repeat(r.glyphs.FrameHorizontal, width-2) + right)
+}
+
+func (r renderer) cell(m Model, row, col, width, height int) string {
+	if inBounds(row, col, width, height) && row == m.playerRow() && col == m.playerCol {
+		return r.styles.Player.Render(r.glyphs.Player)
+	}
+	for _, bullet := range m.bullets {
+		if row == int(math.Round(bullet.row)) && col == bullet.col {
+			return r.styles.Bullet.Render(r.glyphs.Bullet)
+		}
+	}
+	for _, enemy := range m.enemies {
+		if row == enemy.row && col == enemy.col {
+			return r.styles.Enemy.Render(r.glyphs.EnemyBasic)
+		}
+	}
+	star := r.star(m.target, row, col, width, height)
+	switch star {
+	case brightStar:
+		return r.styles.StarHot.Render(r.glyphs.StarBright)
+	case dimStar:
+		return r.styles.StarDim.Render(r.glyphs.StarDim)
+	default:
+		return " "
+	}
+}
+
+type starKind int
+
+const (
+	noStar starKind = iota
+	dimStar
+	brightStar
+)
+
+func (r renderer) star(target Target, row, col, width, height int) starKind {
+	if row <= 0 || row >= height-1 || col <= 0 || col >= width-1 {
+		return noStar
+	}
+	if inFormationLane(row, col, width, height) {
+		return noStar
+	}
+	h := fnv.New32a()
+	_, _ = fmt.Fprintf(h, "%s/%s/%s/%s/%d/%d/%d/%d", target.Database, target.Branch, target.Keyspace, target.Shard, width, height, row, col)
+	v := h.Sum32()
+	if v%557 == 0 {
+		return brightStar
+	}
+	if v%47 == 0 {
+		return dimStar
+	}
+	return noStar
+}
+
+func inFormationLane(row, col, width, height int) bool {
+	center := width / 2
+	for _, enemyCol := range []int{center - 8, center, center + 8} {
+		if row >= 2 && row <= 4 && col >= enemyCol-3 && col <= enemyCol+3 {
+			return true
+		}
+	}
+	playerRow := height - 2
+	return row >= playerRow-2 && row <= playerRow && col >= center-3 && col <= center+3
+}
+
+func fitStyledLine(s string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if ansi.StringWidth(s) <= width {
+		return s
+	}
+	return ansi.Truncate(s, width, "")
+}
+
+func useASCIIFallback() bool {
+	if os.Getenv("TERM") == "dumb" {
+		return true
+	}
+	for _, name := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
+		value := os.Getenv(name)
+		if value == "C" || value == "POSIX" {
+			return true
+		}
+	}
+	return false
+}
