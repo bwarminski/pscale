@@ -155,14 +155,12 @@ func (r renderer) headerLines(m Model) []string {
 			fitStyledLine(strings.Join([]string{
 				r.styles.Safety.Render("READ-ONLY"),
 				r.styles.Score.Render(fmt.Sprintf("SCORE %06d", m.score)),
-			}, "  "), width),
-			fitStyledLine(statusStyle.Render(status), width),
-			fitStyledLine(strings.Join([]string{
-				r.styles.HUDLabel.Render(fmt.Sprintf("%03d CONNS", m.connectionCount())),
 				r.styles.HUDLabel.Render("A/D"),
 				r.styles.HUDLabel.Render("SPACE"),
 				r.styles.HUDLabel.Render("ESC/Q"),
-			}, " | "), width),
+			}, " "), width),
+			fitStyledLine(statusStyle.Render(status), width),
+			fitStyledLine(r.styles.HUDLabel.Render(connectionHUDText(m, false)), width),
 		}
 	}
 
@@ -175,7 +173,7 @@ func (r renderer) headerLines(m Model) []string {
 			r.styles.Score.Render(fmt.Sprintf("SCORE %06d", m.score)),
 		}, "  "), width),
 		fitStyledLine(strings.Join([]string{
-			r.styles.HUDLabel.Render(fmt.Sprintf("CONNECTIONS %03d", m.connectionCount())),
+			r.styles.HUDLabel.Render(connectionHUDText(m, true)),
 			r.styles.HUDLabel.Render("A/D MOVE"),
 			r.styles.HUDLabel.Render("SPACE FIRE"),
 			r.styles.HUDLabel.Render("ESC PAUSE"),
@@ -187,6 +185,9 @@ func (r renderer) headerLines(m Model) []string {
 func (r renderer) cruiseStatusText(m Model) string {
 	if m.paused {
 		return "PAUSED"
+	}
+	if m.lastSnapshotError != "" {
+		return "REFRESH ERROR"
 	}
 	switch m.cruiseStatus() {
 	case cruiseActivity:
@@ -203,6 +204,17 @@ func (r renderer) cruiseStatusText(m Model) string {
 	default:
 		return "CONNECTING"
 	}
+}
+
+func connectionHUDText(m Model, wide bool) string {
+	text := fmt.Sprintf("%03d CONNS", m.connectionCount())
+	if wide {
+		text = fmt.Sprintf("CONNECTIONS %03d", m.connectionCount())
+	}
+	if age := m.snapshotAgeText(); age != "" {
+		text = fmt.Sprintf("%s %s", text, age)
+	}
+	return text
 }
 
 func (r renderer) boardLines(m Model) []string {

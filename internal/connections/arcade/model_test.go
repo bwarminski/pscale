@@ -165,6 +165,46 @@ func TestModelInitialDegradedSnapshotCanRender(t *testing.T) {
 	c.Assert(stripANSI(model.View()), qt.Contains, "CONNECTIONS 001")
 }
 
+func TestHUDShowsSnapshotFreshness(t *testing.T) {
+	c := qt.New(t)
+	capturedAt := time.Unix(10, 0)
+	model := newModelWithSnapshot(t, live.NewConnectionList(capturedAt, []live.Connection{{
+		PID:       10,
+		Instance:  "primary",
+		State:     "active",
+		QueryText: "select 1",
+	}}, live.SortByDuration))
+	model.now = func() time.Time {
+		return capturedAt.Add(2 * time.Second)
+	}
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "CONNECTIONS 001")
+	c.Assert(view, qt.Contains, "2s AGO")
+}
+
+func TestHUDKeepsLastSnapshotAfterRefreshError(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{
+		lists: []live.ConnectionList{
+			connectionSnapshot(10, live.SortByDuration),
+		},
+		errs: []error{nil, errors.New("refresh failed")},
+	}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, cmd := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	updated, _ = model.Update(runFetchCommand(t, cmd))
+	model = updated.(Model)
+
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+	c.Assert(stripANSI(model.View()), qt.Contains, "REFRESH ERROR")
+}
+
 func TestModelSnapshotDoesNotCreateEnemies(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)

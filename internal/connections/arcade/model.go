@@ -2,6 +2,7 @@ package arcade
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -67,6 +68,7 @@ type Model struct {
 	sort              live.SortMode
 	target            Target
 	refreshInterval   time.Duration
+	now               func() time.Time
 	loadingSnapshot   bool
 	lastSnapshot      live.ConnectionList
 	hasSnapshot       bool
@@ -99,6 +101,7 @@ func NewModel(ctx context.Context, client ConnectionsClient, sort live.SortMode,
 		sort:            sort,
 		target:          target,
 		refreshInterval: refreshInterval,
+		now:             time.Now,
 		loadingSnapshot: client != nil,
 		frameInterval:   defaultFrameInterval,
 		width:           width,
@@ -332,6 +335,21 @@ func (m Model) connectionCount() int {
 		return 0
 	}
 	return len(m.lastSnapshot.Connections)
+}
+
+func (m Model) snapshotAgeText() string {
+	if !m.hasSnapshot || m.lastSnapshot.CapturedAt.IsZero() {
+		return ""
+	}
+	now := time.Now
+	if m.now != nil {
+		now = m.now
+	}
+	age := now().Sub(m.lastSnapshot.CapturedAt)
+	if age < 0 {
+		age = 0
+	}
+	return fmt.Sprintf("%s AGO", age.Truncate(time.Second))
 }
 
 func inBounds(row, col, width, height int) bool {
