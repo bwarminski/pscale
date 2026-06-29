@@ -45,17 +45,21 @@ func (g GlyphSet) all() []string {
 }
 
 type Styles struct {
-	Frame    lipgloss.Style
-	Player   lipgloss.Style
-	Enemy    lipgloss.Style
-	Bullet   lipgloss.Style
-	StarDim  lipgloss.Style
-	StarHot  lipgloss.Style
-	HUDLabel lipgloss.Style
-	HUDValue lipgloss.Style
-	Score    lipgloss.Style
-	Safety   lipgloss.Style
-	Status   lipgloss.Style
+	Frame       lipgloss.Style
+	Player      lipgloss.Style
+	Enemy       lipgloss.Style
+	Bullet      lipgloss.Style
+	StarDim     lipgloss.Style
+	StarHot     lipgloss.Style
+	HUDLabel    lipgloss.Style
+	HUDValue    lipgloss.Style
+	Score       lipgloss.Style
+	Safety      lipgloss.Style
+	Status      lipgloss.Style
+	TitleEdge   lipgloss.Style
+	TitleFace   lipgloss.Style
+	TitleAccent lipgloss.Style
+	TitleShadow lipgloss.Style
 }
 
 type rendererOptions struct {
@@ -65,6 +69,13 @@ type rendererOptions struct {
 type renderer struct {
 	glyphs GlyphSet
 	styles Styles
+	ascii  bool
+}
+
+type titleRow struct {
+	rowOffset int
+	text      string
+	style     lipgloss.Style
 }
 
 func newRenderer(options rendererOptions) renderer {
@@ -75,6 +86,7 @@ func newRenderer(options rendererOptions) renderer {
 	return renderer{
 		glyphs: glyphs,
 		styles: defaultStyles(),
+		ascii:  options.ASCII,
 	}
 }
 
@@ -85,7 +97,7 @@ func defaultGlyphSet() GlyphSet {
 		EnemyBasic:       "◆",
 		Bullet:           "•",
 		TitleLine1:       "PEWPEW",
-		TitleLine2:       "PRESS ENTER",
+		TitleLine2:       "PRESS ENTER TO START",
 		StarDim:          ".",
 		StarBright:       "·",
 		FrameHorizontal:  "═",
@@ -104,7 +116,7 @@ func asciiGlyphSet() GlyphSet {
 		EnemyBasic:       "W",
 		Bullet:           "|",
 		TitleLine1:       "PEWPEW",
-		TitleLine2:       "PRESS ENTER",
+		TitleLine2:       "PRESS ENTER TO START",
 		StarDim:          ".",
 		StarBright:       "*",
 		FrameHorizontal:  "-",
@@ -118,17 +130,21 @@ func asciiGlyphSet() GlyphSet {
 
 func defaultStyles() Styles {
 	return Styles{
-		Frame:    lipgloss.NewStyle().Foreground(lipgloss.Color("63")).Faint(true),
-		Player:   lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
-		Enemy:    lipgloss.NewStyle().Foreground(lipgloss.Color("201")).Bold(true),
-		Bullet:   lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Bold(true),
-		StarDim:  lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Faint(true),
-		StarHot:  lipgloss.NewStyle().Foreground(lipgloss.Color("250")).Bold(true),
-		HUDLabel: lipgloss.NewStyle().Foreground(lipgloss.Color("45")).Bold(true),
-		HUDValue: lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
-		Score:    lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Bold(true),
-		Safety:   lipgloss.NewStyle().Foreground(lipgloss.Color("118")).Bold(true),
-		Status:   lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
+		Frame:       lipgloss.NewStyle().Foreground(lipgloss.Color("63")).Faint(true),
+		Player:      lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
+		Enemy:       lipgloss.NewStyle().Foreground(lipgloss.Color("201")).Bold(true),
+		Bullet:      lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Bold(true),
+		StarDim:     lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Faint(true),
+		StarHot:     lipgloss.NewStyle().Foreground(lipgloss.Color("250")).Bold(true),
+		HUDLabel:    lipgloss.NewStyle().Foreground(lipgloss.Color("45")).Bold(true),
+		HUDValue:    lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
+		Score:       lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Bold(true),
+		Safety:      lipgloss.NewStyle().Foreground(lipgloss.Color("118")).Bold(true),
+		Status:      lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
+		TitleEdge:   lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true),
+		TitleFace:   lipgloss.NewStyle().Foreground(lipgloss.Color("226")).Bold(true),
+		TitleAccent: lipgloss.NewStyle().Foreground(lipgloss.Color("202")).Bold(true),
+		TitleShadow: lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Bold(true),
 	}
 }
 
@@ -266,16 +282,8 @@ func (r renderer) titleCell(m Model, row, col, width, height int) (string, bool)
 	if !m.titleVisible {
 		return "", false
 	}
-	titleRows := []struct {
-		rowOffset int
-		text      string
-		style     lipgloss.Style
-	}{
-		{rowOffset: 0, text: r.glyphs.TitleLine1, style: r.styles.Score},
-		{rowOffset: 2, text: r.glyphs.TitleLine2, style: r.styles.Status},
-	}
-	top := maxInt(2, height/3)
-	for _, titleRow := range titleRows {
+	top := r.titleTop(width, height)
+	for _, titleRow := range r.titleRows(width, height) {
 		if row != top+titleRow.rowOffset {
 			continue
 		}
@@ -287,6 +295,35 @@ func (r renderer) titleCell(m Model, row, col, width, height int) (string, bool)
 		}
 	}
 	return "", false
+}
+
+func (r renderer) titleTop(width, height int) int {
+	if r.usesMarqueeTitle(width, height) {
+		return maxInt(2, height/3-1)
+	}
+	return maxInt(2, height/3)
+}
+
+func (r renderer) titleRows(width, height int) []titleRow {
+	if !r.usesMarqueeTitle(width, height) {
+		return []titleRow{
+			{rowOffset: 0, text: r.glyphs.TitleLine1, style: r.styles.Score},
+			{rowOffset: 2, text: r.glyphs.TitleLine2, style: r.styles.Status},
+		}
+	}
+	return []titleRow{
+		{rowOffset: 0, text: "██████╗  ███████╗ ██╗    ██╗ ██████╗  ███████╗ ██╗    ██╗", style: r.styles.TitleEdge},
+		{rowOffset: 1, text: "██╔══██╗ ██╔════╝ ██║    ██║ ██╔══██╗ ██╔════╝ ██║    ██║", style: r.styles.TitleFace},
+		{rowOffset: 2, text: "██████╔╝ █████╗   ██║ █╗ ██║ ██████╔╝ █████╗   ██║ █╗ ██║", style: r.styles.TitleFace},
+		{rowOffset: 3, text: "██╔═══╝  ██╔══╝   ██║███╗██║ ██╔═══╝  ██╔══╝   ██║███╗██║", style: r.styles.TitleAccent},
+		{rowOffset: 4, text: "██║      ███████╗ ╚███╔███╔╝ ██║      ███████╗ ╚███╔███╔╝", style: r.styles.TitleEdge},
+		{rowOffset: 5, text: "╚═╝      ╚══════╝  ╚══╝╚══╝  ╚═╝      ╚══════╝  ╚══╝╚══╝", style: r.styles.TitleShadow},
+		{rowOffset: 7, text: r.glyphs.TitleLine2, style: r.styles.Status},
+	}
+}
+
+func (r renderer) usesMarqueeTitle(width, height int) bool {
+	return !r.ascii && width >= 72 && height >= 16
 }
 
 type starKind int
@@ -327,14 +364,19 @@ func starSourceRow(row, height, offset int) int {
 
 func (r renderer) inCruiseClearLane(m Model, row, col, width, height int) bool {
 	if m.titleVisible && m.cruiseStatus() == cruiseQuiet {
-		top := maxInt(2, height/3)
-		titleWidth := maxInt(len([]rune(r.glyphs.TitleLine1)), len([]rune(r.glyphs.TitleLine2)))
+		top := r.titleTop(width, height)
+		titleWidth := 0
+		lastTitleRow := 0
+		for _, titleRow := range r.titleRows(width, height) {
+			titleWidth = maxInt(titleWidth, len([]rune(titleRow.text)))
+			lastTitleRow = maxInt(lastTitleRow, titleRow.rowOffset)
+		}
 		titleStart := maxInt(1, (width-titleWidth)/2-1)
 		titleEnd := titleStart + titleWidth + 1
 		if titleEnd > width-2 {
 			titleEnd = width - 2
 		}
-		if row >= top && row <= top+2 && col >= titleStart && col <= titleEnd {
+		if row >= top && row <= top+lastTitleRow && col >= titleStart && col <= titleEnd {
 			return true
 		}
 	}

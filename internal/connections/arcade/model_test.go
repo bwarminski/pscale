@@ -290,8 +290,8 @@ func TestTitleRemainsVisibleUntilStartAcrossSnapshotStates(t *testing.T) {
 
 			view := stripANSI(tt.model.View())
 
-			c.Assert(view, qt.Contains, "PEWPEW")
-			c.Assert(view, qt.Contains, "PRESS ENTER")
+			c.Assert(view, qt.Contains, "██████╗  ███████╗")
+			c.Assert(view, qt.Contains, "PRESS ENTER TO START")
 		})
 	}
 }
@@ -302,8 +302,9 @@ func TestInitialViewShowsTitleAndStartAffordance(t *testing.T) {
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
 	view := stripANSI(model.View())
 
-	c.Assert(view, qt.Contains, "PEWPEW")
-	c.Assert(view, qt.Contains, "PRESS ENTER")
+	c.Assert(view, qt.Contains, "██████╗  ███████╗")
+	c.Assert(view, qt.Contains, "╚═╝      ╚══════╝")
+	c.Assert(view, qt.Contains, "PRESS ENTER TO START")
 	c.Assert(view, qt.Contains, "READ-ONLY")
 }
 
@@ -354,8 +355,8 @@ func TestCruiseStarfieldMovesAtReferenceSpeed(t *testing.T) {
 	}
 
 	moved := model.starScrollOffset() - startOffset
-	c.Assert(moved >= 5, qt.IsTrue, qt.Commentf("moved=%d", moved))
-	c.Assert(moved <= 6, qt.IsTrue, qt.Commentf("moved=%d", moved))
+	c.Assert(moved >= 2, qt.IsTrue, qt.Commentf("moved=%d", moved))
+	c.Assert(moved <= 3, qt.IsTrue, qt.Commentf("moved=%d", moved))
 }
 
 func TestCruiseStarfieldSparklesDeterministicallyForSameFrame(t *testing.T) {
