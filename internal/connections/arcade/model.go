@@ -16,11 +16,13 @@ const (
 	defaultHeight = 24
 	minBoardWidth = 20
 
-	defaultFrameInterval = 50 * time.Millisecond
-	maxFrameElapsed      = 250 * time.Millisecond
-	bulletRowsPerSecond  = 18
-	starCruiseDuration   = 4 * time.Second
-	starSparkleFrames    = 8
+	defaultFrameInterval  = 50 * time.Millisecond
+	wideFrameInterval     = 75 * time.Millisecond
+	veryWideFrameInterval = 100 * time.Millisecond
+	maxFrameElapsed       = 250 * time.Millisecond
+	bulletRowsPerSecond   = 18
+	starCruiseDuration    = 4 * time.Second
+	starSparkleFrames     = 8
 )
 
 type Target struct {
@@ -106,7 +108,7 @@ func NewModel(ctx context.Context, client ConnectionsClient, sort live.SortMode,
 		refreshInterval: refreshInterval,
 		now:             time.Now,
 		loadingSnapshot: client != nil,
-		frameInterval:   defaultFrameInterval,
+		frameInterval:   frameIntervalForWidth(width),
 		width:           width,
 		height:          height,
 		playerCol:       width / 2,
@@ -137,6 +139,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = maxInt(msg.Width, minBoardWidth)
 		m.height = maxInt(msg.Height, 4)
+		m.frameInterval = frameIntervalForWidth(m.width)
 		m.playerCol = clampInt(m.playerCol, 1, m.boardWidth()-2)
 		return m, nil
 	case snapshotTickMsg:
@@ -254,6 +257,17 @@ func (m Model) frameTick() tea.Cmd {
 	return tea.Tick(m.frameInterval, func(t time.Time) tea.Msg {
 		return FrameMsg{At: t}
 	})
+}
+
+func frameIntervalForWidth(width int) time.Duration {
+	switch {
+	case width >= 160:
+		return veryWideFrameInterval
+	case width >= 100:
+		return wideFrameInterval
+	default:
+		return defaultFrameInterval
+	}
 }
 
 func (m Model) fetchSnapshot() tea.Cmd {

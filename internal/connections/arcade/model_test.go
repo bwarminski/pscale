@@ -519,6 +519,29 @@ func TestModelFrameMessagesAdvanceCruiseAnimation(t *testing.T) {
 	c.Assert(updated.frameBucket, qt.Equals, model.frameBucket+2)
 }
 
+func TestModelFrameIntervalAdaptsToViewportWidth(t *testing.T) {
+	tests := []struct {
+		name  string
+		width int
+		want  time.Duration
+	}{
+		{name: "normal", width: 80, want: 50 * time.Millisecond},
+		{name: "wide", width: 120, want: 75 * time.Millisecond},
+		{name: "very wide", width: 180, want: 100 * time.Millisecond},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			model := newTestModel(t, 80, 24)
+
+			updated := resizeModel(t, model, tt.width, 24)
+
+			c.Assert(updated.frameInterval, qt.Equals, tt.want)
+		})
+	}
+}
+
 func TestModelPauseKeysTogglePause(t *testing.T) {
 	tests := []struct {
 		name string
