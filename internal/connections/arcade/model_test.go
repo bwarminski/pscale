@@ -889,10 +889,14 @@ func newTestModel(t *testing.T, width, height int) Model {
 
 func newTestModelWithTarget(t *testing.T, target Target, width, height int) Model {
 	t.Helper()
-	client := &arcadeClientStub{lists: FixtureSnapshots()}
+	lists := FixtureSnapshots()
+	client := &arcadeClientStub{lists: lists}
 	model := NewModel(context.Background(), client, live.SortByTransactionStart, target, time.Second)
 	updated, _ := model.Update(runFetchCommand(t, model.Init()))
 	model = updated.(Model)
+	model.now = func() time.Time {
+		return lists[0].CapturedAt.Add(5 * time.Second)
+	}
 	return resizeModel(t, model, width, height)
 }
 
@@ -901,7 +905,11 @@ func newModelWithSnapshot(t *testing.T, list live.ConnectionList) Model {
 	client := &arcadeClientStub{lists: []live.ConnectionList{list}}
 	model := newLiveTestModel(t, client, list.Sort)
 	updated, _ := model.Update(runFetchCommand(t, model.Init()))
-	return resizeModel(t, updated.(Model), 80, 24)
+	model = updated.(Model)
+	model.now = func() time.Time {
+		return list.CapturedAt.Add(5 * time.Second)
+	}
+	return resizeModel(t, model, 80, 24)
 }
 
 func resizeModel(t *testing.T, model Model, width, height int) Model {
