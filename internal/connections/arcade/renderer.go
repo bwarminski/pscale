@@ -243,16 +243,30 @@ func (r renderer) star(target Target, row, col, width, height int) starKind {
 	if row <= 0 || row >= height-1 || col <= 0 || col >= width-1 {
 		return noStar
 	}
+	if inFormationLane(row, col, width, height) {
+		return noStar
+	}
 	h := fnv.New32a()
 	_, _ = fmt.Fprintf(h, "%s/%s/%s/%s/%d/%d/%d/%d", target.Database, target.Branch, target.Keyspace, target.Shard, width, height, row, col)
 	v := h.Sum32()
-	if v%89 == 0 {
+	if v%557 == 0 {
 		return brightStar
 	}
-	if v%17 == 0 {
+	if v%47 == 0 {
 		return dimStar
 	}
 	return noStar
+}
+
+func inFormationLane(row, col, width, height int) bool {
+	center := width / 2
+	for _, enemyCol := range []int{center - 8, center, center + 8} {
+		if row >= 2 && row <= 4 && col >= enemyCol-3 && col <= enemyCol+3 {
+			return true
+		}
+	}
+	playerRow := height - 2
+	return row >= playerRow-2 && row <= playerRow && col >= center-3 && col <= center+3
 }
 
 func fitStyledLine(s string, width int) string {

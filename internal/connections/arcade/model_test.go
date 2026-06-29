@@ -236,7 +236,7 @@ func TestASCIIRendererUsesFallbackGlyphs(t *testing.T) {
 	c.Assert(view, qt.Contains, "A")
 	c.Assert(view, qt.Contains, "W")
 	c.Assert(view, qt.Contains, "|")
-	c.Assert(view, qt.Contains, "*")
+	c.Assert(view, qt.Contains, ".")
 	c.Assert(view, qt.Not(qt.Contains), "▲")
 	c.Assert(view, qt.Not(qt.Contains), "◆")
 	c.Assert(view, qt.Not(qt.Contains), "•")
@@ -257,7 +257,51 @@ func TestStarfieldIsDeterministicForTargetAndBoardSize(t *testing.T) {
 
 	c.Assert(firstView, qt.Equals, secondView)
 	c.Assert(firstView, qt.Contains, "·")
-	c.Assert(firstView, qt.Contains, "✦")
+}
+
+func TestStarfieldStaysSparseOnLargeBoard(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := NewModel(context.Background(), Target{Database: "db-specialist", Branch: "main"}, FixtureSnapshots())
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
+
+	view := stripANSI(updated.(Model).View())
+
+	dimStars := strings.Count(view, "·")
+	brightStars := strings.Count(view, "✦")
+	c.Assert(dimStars <= 45, qt.IsTrue, qt.Commentf("dim stars=%d", dimStars))
+	c.Assert(dimStars >= 25, qt.IsTrue, qt.Commentf("dim stars=%d", dimStars))
+	c.Assert(brightStars <= 5, qt.IsTrue, qt.Commentf("bright stars=%d", brightStars))
+	c.Assert(brightStars >= 1, qt.IsTrue, qt.Commentf("bright stars=%d", brightStars))
+	c.Assert(strings.Count(view, "◆"), qt.Equals, 3)
+	c.Assert(strings.Count(view, "▲"), qt.Equals, 1)
+}
+
+func TestStarfieldAvoidsInitialFormationAndPlayerLane(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := NewModel(context.Background(), Target{Database: "db-specialist", Branch: "main"}, FixtureSnapshots())
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
+	rendered := updated.(Model)
+
+	lines := strings.Split(stripANSI(rendered.View()), "\n")
+	boardTop := rendered.headerLineCount()
+	for _, enemy := range rendered.enemies {
+		for row := enemy.row - 1; row <= enemy.row+1; row++ {
+			for col := enemy.col - 2; col <= enemy.col+2; col++ {
+				cell := string([]rune(lines[boardTop+row])[col])
+				c.Assert(cell, qt.Not(qt.Equals), "·", qt.Commentf("row=%d col=%d", row, col))
+				c.Assert(cell, qt.Not(qt.Equals), "✦", qt.Commentf("row=%d col=%d", row, col))
+			}
+		}
+	}
+	for row := rendered.playerRow() - 2; row <= rendered.playerRow(); row++ {
+		for col := rendered.playerCol - 2; col <= rendered.playerCol+2; col++ {
+			cell := string([]rune(lines[boardTop+row])[col])
+			c.Assert(cell, qt.Not(qt.Equals), "·", qt.Commentf("row=%d col=%d", row, col))
+			c.Assert(cell, qt.Not(qt.Equals), "✦", qt.Commentf("row=%d col=%d", row, col))
+		}
+	}
 }
 
 func forceUnicodeForTest(t *testing.T) {
