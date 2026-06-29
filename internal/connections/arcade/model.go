@@ -19,7 +19,7 @@ const (
 	defaultFrameInterval = 50 * time.Millisecond
 	maxFrameElapsed      = 250 * time.Millisecond
 	bulletRowsPerSecond  = 18
-	starCruiseDuration   = 8 * time.Second
+	starCruiseDuration   = 4 * time.Second
 	starSparkleFrames    = 8
 )
 

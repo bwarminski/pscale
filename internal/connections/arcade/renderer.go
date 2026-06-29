@@ -366,7 +366,15 @@ func starSourceRow(row, height, offset int) int {
 	if interiorHeight <= 0 {
 		return row
 	}
-	return ((row - 1 + offset) % interiorHeight) + 1
+	return positiveMod(row-1-offset, interiorHeight) + 1
+}
+
+func positiveMod(value, divisor int) int {
+	result := value % divisor
+	if result < 0 {
+		return result + divisor
+	}
+	return result
 }
 
 func (r renderer) inCruiseClearLane(m Model, row, col, width, height int) bool {
