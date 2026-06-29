@@ -182,6 +182,73 @@ func TestModelSnapshotDoesNotCreateEnemies(t *testing.T) {
 	c.Assert(stripANSI(model.View()), qt.Not(qt.Contains), defaultGlyphSet().EnemyBasic)
 }
 
+func TestQuietCruiseIncludesEmptyIdleAndSleepSnapshots(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		connections []live.Connection
+	}{
+		{name: "empty"},
+		{name: "idle", connections: []live.Connection{{PID: 10, Instance: "primary", State: " idle "}}},
+		{name: "sleep", connections: []live.Connection{{PID: 10, Instance: "primary", State: "SLEEP"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			forceUnicodeForTest(t)
+			model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), tt.connections, live.SortByDuration))
+			model.titleVisible = false
+			view := stripANSI(model.View())
+
+			c.Assert(model.cruiseStatus(), qt.Equals, cruiseQuiet)
+			c.Assert(view, qt.Contains, "QUIET")
+			c.Assert(view, qt.Not(qt.Contains), defaultGlyphSet().EnemyBasic)
+		})
+	}
+}
+
+func TestActiveSnapshotShowsActivityDetectedWithoutEnemies(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select 1"},
+		{PID: 11, Instance: "primary", State: "idle in transaction"},
+	}, live.SortByDuration))
+	view := stripANSI(model.View())
+
+	c.Assert(model.cruiseStatus(), qt.Equals, cruiseActivity)
+	c.Assert(view, qt.Contains, "ACTIVITY DETECTED")
+	c.Assert(view, qt.Not(qt.Contains), defaultGlyphSet().EnemyBasic)
+}
+
+func TestInitialViewShowsTitleAndStartAffordance(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "PEWPEW")
+	c.Assert(view, qt.Contains, "PRESS ENTER")
+	c.Assert(view, qt.Contains, "READ-ONLY")
+}
+
+func TestStartDismissesTitleWithoutFetchingSnapshot(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+
+	c.Assert(client.calls, qt.DeepEquals, []live.SortMode{live.SortByDuration})
+	c.Assert(cmd, qt.IsNil)
+	c.Assert(model.titleVisible, qt.IsFalse)
+	c.Assert(model.bulletCount(), qt.Equals, 0)
+	c.Assert(stripANSI(model.View()), qt.Not(qt.Contains), "PRESS ENTER")
+}
+
 func TestModelMovementAliasesMovePlayer(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -518,6 +585,14 @@ func newTestModelWithTarget(t *testing.T, target Target, width, height int) Mode
 	updated, _ := model.Update(runFetchCommand(t, model.Init()))
 	model = updated.(Model)
 	return resizeModel(t, model, width, height)
+}
+
+func newModelWithSnapshot(t *testing.T, list live.ConnectionList) Model {
+	t.Helper()
+	client := &arcadeClientStub{lists: []live.ConnectionList{list}}
+	model := newLiveTestModel(t, client, list.Sort)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	return resizeModel(t, updated.(Model), 80, 24)
 }
 
 func resizeModel(t *testing.T, model Model, width, height int) Model {

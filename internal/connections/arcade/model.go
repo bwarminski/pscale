@@ -3,6 +3,7 @@ package arcade
 import (
 	"context"
 	"math"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -41,6 +42,15 @@ type snapshotTickMsg struct {
 
 type durationDoneMsg struct{}
 
+type cruiseStatus int
+
+const (
+	cruiseLoading cruiseStatus = iota
+	cruiseQuiet
+	cruiseActivity
+	cruiseError
+)
+
 type enemy struct {
 	row int
 	col int
@@ -69,6 +79,7 @@ type Model struct {
 	playerCol         int
 	bullets           []bullet
 	enemies           []enemy
+	titleVisible      bool
 	paused            bool
 	score             int
 	duration          time.Duration
@@ -92,6 +103,7 @@ func NewModel(ctx context.Context, client ConnectionsClient, sort live.SortMode,
 		width:           width,
 		height:          height,
 		playerCol:       width / 2,
+		titleVisible:    true,
 	}
 }
 
@@ -196,12 +208,34 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.playerCol = clampInt(m.playerCol-1, 1, m.boardWidth()-2)
 	case "right", "l", "d":
 		m.playerCol = clampInt(m.playerCol+1, 1, m.boardWidth()-2)
-	case " ", "enter":
+	case " ":
+		m.bullets = append(m.bullets, bullet{row: float64(m.playerRow() - 1), col: m.playerCol})
+	case "enter":
+		if m.titleVisible {
+			m.titleVisible = false
+			return m, nil
+		}
 		m.bullets = append(m.bullets, bullet{row: float64(m.playerRow() - 1), col: m.playerCol})
 	case "p", "esc":
 		m.paused = !m.paused
 	}
 	return m, nil
+}
+
+func (m Model) cruiseStatus() cruiseStatus {
+	if !m.hasSnapshot && m.lastSnapshotError != "" {
+		return cruiseError
+	}
+	if !m.hasSnapshot {
+		return cruiseLoading
+	}
+	for _, conn := range m.lastSnapshot.Connections {
+		state := strings.ToLower(strings.TrimSpace(conn.State))
+		if state != "idle" && state != "sleep" {
+			return cruiseActivity
+		}
+	}
+	return cruiseQuiet
 }
 
 func (m Model) frameTick() tea.Cmd {
@@ -282,7 +316,7 @@ func (m Model) boardHeight() int {
 
 func (m Model) headerLineCount() int {
 	if m.boardWidth() < 60 {
-		return 3
+		return 4
 	}
 	return 2
 }

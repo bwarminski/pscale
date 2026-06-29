@@ -16,6 +16,8 @@ type GlyphSet struct {
 	PlayerThrust     string
 	EnemyBasic       string
 	Bullet           string
+	TitleLine1       string
+	TitleLine2       string
 	StarDim          string
 	StarBright       string
 	FrameHorizontal  string
@@ -83,6 +85,8 @@ func defaultGlyphSet() GlyphSet {
 		PlayerThrust:     "╵",
 		EnemyBasic:       "◆",
 		Bullet:           "•",
+		TitleLine1:       "PEWPEW",
+		TitleLine2:       "PRESS ENTER",
 		StarDim:          ".",
 		StarBright:       "·",
 		FrameHorizontal:  "═",
@@ -100,6 +104,8 @@ func asciiGlyphSet() GlyphSet {
 		PlayerThrust:     "|",
 		EnemyBasic:       "W",
 		Bullet:           "|",
+		TitleLine1:       "PEWPEW",
+		TitleLine2:       "PRESS ENTER",
 		StarDim:          ".",
 		StarBright:       "*",
 		FrameHorizontal:  "-",
@@ -134,10 +140,9 @@ func (r renderer) render(m Model) string {
 }
 
 func (r renderer) headerLines(m Model) []string {
-	status := "LIVE"
+	status := r.cruiseStatusText(m)
 	statusStyle := r.styles.Status
 	if m.paused {
-		status = "PAUSED"
 		statusStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
 	}
 	target := strings.ToUpper(m.target.Database)
@@ -149,9 +154,9 @@ func (r renderer) headerLines(m Model) []string {
 			fitStyledLine(r.styles.HUDValue.Render(fmt.Sprintf("%s  %s", target, branch)), width),
 			fitStyledLine(strings.Join([]string{
 				r.styles.Safety.Render("READ-ONLY"),
-				statusStyle.Render(status),
 				r.styles.Score.Render(fmt.Sprintf("SCORE %06d", m.score)),
 			}, "  "), width),
+			fitStyledLine(statusStyle.Render(status), width),
 			fitStyledLine(strings.Join([]string{
 				r.styles.HUDLabel.Render(fmt.Sprintf("%03d CONNS", m.connectionCount())),
 				r.styles.HUDLabel.Render("A/D"),
@@ -176,6 +181,27 @@ func (r renderer) headerLines(m Model) []string {
 			r.styles.HUDLabel.Render("ESC PAUSE"),
 			r.styles.HUDLabel.Render("Q QUIT"),
 		}, "   "), width),
+	}
+}
+
+func (r renderer) cruiseStatusText(m Model) string {
+	if m.paused {
+		return "PAUSED"
+	}
+	switch m.cruiseStatus() {
+	case cruiseActivity:
+		return "ACTIVITY DETECTED"
+	case cruiseError:
+		return "REFRESH ERROR"
+	case cruiseLoading:
+		return "CONNECTING"
+	case cruiseQuiet:
+		if m.titleVisible {
+			return "TITLE"
+		}
+		return "QUIET"
+	default:
+		return "CONNECTING"
 	}
 }
 
@@ -207,6 +233,9 @@ func (r renderer) frameLine(left, right string, width int) string {
 }
 
 func (r renderer) cell(m Model, row, col, width, height int) string {
+	if titleCell, ok := r.titleCell(m, row, col, width, height); ok {
+		return titleCell
+	}
 	if inBounds(row, col, width, height) && row == m.playerRow() && col == m.playerCol {
 		return r.styles.Player.Render(r.glyphs.Player)
 	}
@@ -229,6 +258,33 @@ func (r renderer) cell(m Model, row, col, width, height int) string {
 	default:
 		return " "
 	}
+}
+
+func (r renderer) titleCell(m Model, row, col, width, height int) (string, bool) {
+	if !m.titleVisible || m.cruiseStatus() != cruiseQuiet {
+		return "", false
+	}
+	titleRows := []struct {
+		rowOffset int
+		text      string
+		style     lipgloss.Style
+	}{
+		{rowOffset: 0, text: r.glyphs.TitleLine1, style: r.styles.Score},
+		{rowOffset: 2, text: r.glyphs.TitleLine2, style: r.styles.Status},
+	}
+	top := maxInt(2, height/3)
+	for _, titleRow := range titleRows {
+		if row != top+titleRow.rowOffset {
+			continue
+		}
+		runes := []rune(titleRow.text)
+		start := maxInt(1, (width-len(runes))/2)
+		index := col - start
+		if index >= 0 && index < len(runes) {
+			return titleRow.style.Render(string(runes[index])), true
+		}
+	}
+	return "", false
 }
 
 type starKind int
