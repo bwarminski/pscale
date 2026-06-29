@@ -290,9 +290,29 @@ func TestTitleRemainsVisibleUntilStartAcrossSnapshotStates(t *testing.T) {
 
 			view := stripANSI(tt.model.View())
 
-			c.Assert(view, qt.Contains, "██████╗  ███████╗")
+			c.Assert(view, qt.Contains, "QUERY BLAST")
+			c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
 			c.Assert(view, qt.Contains, "PRESS ENTER TO START")
 		})
+	}
+}
+
+func queryBlastMarqueeSubstrings() []string {
+	return []string{
+		"██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗",
+		"██╔═══██╗██║   ██║██╔════╝██╔══██╗╚██╗ ██╔╝",
+		"██║   ██║██║   ██║█████╗  ██████╔╝ ╚████╔╝ ",
+		"██║▄▄ ██║██║   ██║██╔══╝  ██╔══██╗  ╚██╔╝  ",
+		"╚██████╔╝╚██████╔╝███████╗██║  ██║   ██║   ",
+		" ╚══▀▀═╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝   ╚═╝   ",
+		"██████╗ ██╗      █████╗ ███████╗████████╗",
+		"██╔══██╗██║     ██╔══██╗██╔════╝╚══██╔══╝",
+		"██████╔╝██║     ███████║███████╗   ██║   ",
+		"██╔══██╗██║     ██╔══██║╚════██║   ██║   ",
+		"██████╔╝███████╗██║  ██║███████║   ██║   ",
+		"╚═════╝ ╚══════╝╚═╝  ╚═╝╚══════╝   ╚═╝   ",
+		"LIVE DATABASE ARCADE",
+		"PRESS ENTER TO START",
 	}
 }
 
@@ -302,10 +322,39 @@ func TestInitialViewShowsTitleAndStartAffordance(t *testing.T) {
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
 	view := stripANSI(model.View())
 
-	c.Assert(view, qt.Contains, "██████╗  ███████╗")
-	c.Assert(view, qt.Contains, "╚═╝      ╚══════╝")
+	c.Assert(view, qt.Contains, "QUERY BLAST")
+	c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
 	c.Assert(view, qt.Contains, "PRESS ENTER TO START")
+	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")
 	c.Assert(view, qt.Contains, "READ-ONLY")
+}
+
+func TestTallWideViewShowsFullQueryBlastTitle(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 140, 42)
+
+	view := stripANSI(model.View())
+
+	for _, row := range queryBlastMarqueeSubstrings() {
+		c.Assert(view, qt.Contains, row, qt.Commentf("missing row %q", row))
+	}
+	c.Assert(view, qt.Not(qt.Contains), "QUERY BLAST")
+}
+
+func TestWideShortViewUsesCompactQueryBlastTitle(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 140, 24)
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "QUERY BLAST")
+	c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
+	c.Assert(view, qt.Contains, "PRESS ENTER TO START")
+	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")
 }
 
 func TestCruiseHUDOmitsCombatLabelsAndFireDoesNotCreateBullets(t *testing.T) {
@@ -412,8 +461,9 @@ func TestASCIIQuietCruiseRendersTitleStarsAndPlayer(t *testing.T) {
 
 	view := stripANSI(newRenderer(rendererOptions{ASCII: true}).render(model))
 
-	c.Assert(view, qt.Contains, "PEWPEW")
-	c.Assert(view, qt.Contains, "PRESS ENTER")
+	c.Assert(view, qt.Contains, "QUERY BLAST")
+	c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
+	c.Assert(view, qt.Contains, "PRESS ENTER TO START")
 	c.Assert(view, qt.Contains, "A")
 	c.Assert(view, qt.Contains, ".")
 	c.Assert(view, qt.Not(qt.Contains), "▲")
@@ -706,6 +756,30 @@ func TestStyledViewDoesNotOverflowTerminalWidth(t *testing.T) {
 
 		for _, line := range strings.Split(updated.View(), "\n") {
 			c.Assert(ansi.StringWidth(line) <= width, qt.IsTrue, qt.Commentf("width=%d line=%q", width, line))
+		}
+	}
+}
+
+func TestQueryBlastMarqueeFitsStyledAndStrippedWidths(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	defer setANSI256ForTest()()
+
+	for _, width := range []int{72, 140} {
+		model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+		model = resizeModel(t, model, width, 42)
+
+		styled := model.View()
+		stripped := stripANSI(styled)
+
+		for _, line := range strings.Split(styled, "\n") {
+			c.Assert(ansi.StringWidth(line) <= width, qt.IsTrue, qt.Commentf("styled width=%d line=%q", width, line))
+		}
+		for _, line := range strings.Split(stripped, "\n") {
+			c.Assert(ansi.StringWidth(line) <= width, qt.IsTrue, qt.Commentf("stripped width=%d line=%q", width, line))
+		}
+		for _, row := range queryBlastMarqueeSubstrings() {
+			c.Assert(stripped, qt.Contains, row, qt.Commentf("width=%d missing row %q", width, row))
 		}
 	}
 }
