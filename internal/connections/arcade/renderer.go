@@ -304,7 +304,7 @@ func (r renderer) star(m Model, row, col, width, height int) starKind {
 	if r.inCruiseClearLane(m, row, col, width, height) {
 		return noStar
 	}
-	sourceRow := starSourceRow(row, height, m.frameBucket)
+	sourceRow := starSourceRow(row, height, m.starScrollOffset())
 	h := fnv.New32a()
 	_, _ = fmt.Fprintf(h, "%s/%s/%s/%s/%d/%d/%d/%d", m.target.Database, m.target.Branch, m.target.Keyspace, m.target.Shard, width, height, sourceRow, col)
 	v := h.Sum32()
@@ -317,12 +317,12 @@ func (r renderer) star(m Model, row, col, width, height int) starKind {
 	return noStar
 }
 
-func starSourceRow(row, height, frameBucket int) int {
+func starSourceRow(row, height, offset int) int {
 	interiorHeight := height - 2
 	if interiorHeight <= 0 {
 		return row
 	}
-	return ((row - 1 + frameBucket) % interiorHeight) + 1
+	return ((row - 1 + offset) % interiorHeight) + 1
 }
 
 func (r renderer) inCruiseClearLane(m Model, row, col, width, height int) bool {

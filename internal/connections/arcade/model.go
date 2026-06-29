@@ -19,6 +19,7 @@ const (
 	defaultFrameInterval = 50 * time.Millisecond
 	maxFrameElapsed      = 250 * time.Millisecond
 	bulletRowsPerSecond  = 18
+	starCruiseDuration   = 4 * time.Second
 )
 
 type Target struct {
@@ -76,6 +77,7 @@ type Model struct {
 	consecutiveErrors int
 	frameInterval     time.Duration
 	lastFrame         time.Time
+	starScrollRows    float64
 	frameBucket       int
 	width             int
 	height            int
@@ -172,6 +174,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.paused {
 			return m, m.frameTick()
 		}
+		m.advanceStars(elapsed)
 		m.frameBucket++
 		m.advanceBullets(elapsed)
 		return m, m.frameTick()
@@ -309,6 +312,25 @@ func (m *Model) advanceBullets(elapsed time.Duration) {
 		}
 	}
 	m.bullets = kept
+}
+
+func (m *Model) advanceStars(elapsed time.Duration) {
+	if elapsed <= 0 || starCruiseDuration <= 0 {
+		return
+	}
+	m.starScrollRows += elapsed.Seconds() * float64(m.starInteriorHeight()) / starCruiseDuration.Seconds()
+}
+
+func (m Model) starScrollOffset() int {
+	height := m.starInteriorHeight()
+	if height <= 0 {
+		return 0
+	}
+	return int(m.starScrollRows) % height
+}
+
+func (m Model) starInteriorHeight() int {
+	return maxInt(m.boardHeight()-2, 0)
 }
 
 func (m Model) boardWidth() int {

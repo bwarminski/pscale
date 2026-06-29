@@ -341,6 +341,23 @@ func TestCruiseStarfieldMovesAcrossFrames(t *testing.T) {
 	c.Assert(after, qt.Contains, glyphs.Player)
 }
 
+func TestCruiseStarfieldMovesAtReferenceSpeed(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 80, 24)
+	startOffset := model.starScrollOffset()
+	at := time.Unix(1, 0)
+
+	model = updateFrame(t, model, at)
+	for i := 1; i <= 20; i++ {
+		model = updateFrame(t, model, at.Add(time.Duration(i)*50*time.Millisecond))
+	}
+
+	moved := model.starScrollOffset() - startOffset
+	c.Assert(moved >= 5, qt.IsTrue, qt.Commentf("moved=%d", moved))
+	c.Assert(moved <= 6, qt.IsTrue, qt.Commentf("moved=%d", moved))
+}
+
 func TestCruiseStarfieldSparklesDeterministicallyForSameFrame(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
@@ -377,6 +394,7 @@ func TestPausedCruiseViewStaysStableAcrossFrames(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.now = func() time.Time { return time.Unix(12, 0) }
 	model.titleVisible = false
 	paused := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEsc})
 	before := stripANSI(paused.View())
