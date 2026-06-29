@@ -58,6 +58,7 @@ the server reports available targets.`,
 				return errors.New("--pewpew cannot be combined with --replay")
 			}
 			if flags.pewpew && (flags.instance != "" || flags.role != "") {
+				// --pewpew is branch-scoped so blockers and blocked sessions are not split across filtered instances or roles.
 				return errors.New("--pewpew cannot be combined with --instance or --role")
 			}
 			if flags.pewpew && !isHumanMode(ch) {

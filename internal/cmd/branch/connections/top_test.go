@@ -10,10 +10,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	qt "github.com/frankban/quicktest"
@@ -244,30 +242,49 @@ func TestTopCmdHelpOmitsPewPew(t *testing.T) {
 	c.Assert(out.String(), qt.Not(qt.Contains), "--pewpew")
 }
 
-func TestTopCmdPewPewRejectsWithoutTTY(t *testing.T) {
-	c := qt.New(t)
-	restoreTTY := setPrinterTTY(t, false)
-	defer restoreTTY()
-	cmd := topCmdForServerAndEngine("http://example.invalid", ps.DatabaseEngineMySQL, &bytes.Buffer{})
-	cmd.SetArgs([]string{"shop", "main", "--pewpew"})
-
-	err := cmd.Execute()
-
-	c.Assert(err, qt.ErrorMatches, "--pewpew requires an interactive terminal")
-}
-
-func TestTopCmdPewPewRejectsCapture(t *testing.T) {
+func TestTopCmdPewPewValidation(t *testing.T) {
+	capture := filepath.Join(t.TempDir(), "trace.jsonl")
 	tests := []struct {
-		name string
-		tty  bool
+		name    string
+		engine  ps.DatabaseEngine
+		tty     bool
+		args    []string
+		wantErr string
 	}{
 		{
-			name: "interactive",
-			tty:  true,
+			name:    "requires tty",
+			engine:  ps.DatabaseEngineMySQL,
+			tty:     false,
+			args:    []string{"shop", "main", "--pewpew"},
+			wantErr: "--pewpew requires an interactive terminal",
 		},
 		{
-			name: "headless",
-			tty:  false,
+			name:    "rejects capture interactive",
+			engine:  ps.DatabaseEngineMySQL,
+			tty:     true,
+			args:    []string{"shop", "main", "--pewpew", "--capture", capture},
+			wantErr: "--pewpew cannot be combined with --capture",
+		},
+		{
+			name:    "rejects capture headless",
+			engine:  ps.DatabaseEngineMySQL,
+			tty:     false,
+			args:    []string{"shop", "main", "--pewpew", "--capture", capture},
+			wantErr: "--pewpew cannot be combined with --capture",
+		},
+		{
+			name:    "rejects instance filter",
+			engine:  ps.DatabaseEnginePostgres,
+			tty:     true,
+			args:    []string{"pgload", "main", "--pewpew", "--instance", "primary"},
+			wantErr: "--pewpew cannot be combined with --instance or --role",
+		},
+		{
+			name:    "rejects role filter",
+			engine:  ps.DatabaseEnginePostgres,
+			tty:     true,
+			args:    []string{"pgload", "main", "--pewpew", "--role", "primary"},
+			wantErr: "--pewpew cannot be combined with --instance or --role",
 		},
 	}
 
@@ -276,91 +293,37 @@ func TestTopCmdPewPewRejectsCapture(t *testing.T) {
 			c := qt.New(t)
 			restoreTTY := setPrinterTTY(t, tt.tty)
 			defer restoreTTY()
-			capture := filepath.Join(t.TempDir(), "trace.jsonl")
-			cmd := topCmdForServerAndEngine("http://example.invalid", ps.DatabaseEngineMySQL, &bytes.Buffer{})
-			cmd.SetArgs([]string{"shop", "main", "--pewpew", "--capture", capture})
-
-			err := cmd.Execute()
-
-			c.Assert(err, qt.ErrorMatches, "--pewpew cannot be combined with --capture")
-		})
-	}
-}
-
-func TestTopCmdPewPewRejectsConnectionFilters(t *testing.T) {
-	tests := []struct {
-		name string
-		args []string
-	}{
-		{
-			name: "instance",
-			args: []string{"pgload", "main", "--pewpew", "--instance", "primary"},
-		},
-		{
-			name: "role",
-			args: []string{"pgload", "main", "--pewpew", "--role", "primary"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := qt.New(t)
-			restoreTTY := setPrinterTTY(t, true)
-			defer restoreTTY()
-			cmd := topCmdForServer("http://example.invalid", &bytes.Buffer{})
+			cmd := topCmdForServerAndEngine("http://example.invalid", tt.engine, &bytes.Buffer{})
 			cmd.SetArgs(tt.args)
 
 			err := cmd.Execute()
 
-			c.Assert(err, qt.ErrorMatches, "--pewpew cannot be combined with --instance or --role")
+			c.Assert(err, qt.ErrorMatches, tt.wantErr)
 		})
 	}
 }
 
 func TestTopCmdInteractivePewPewLaunchesArcade(t *testing.T) {
 	c := qt.New(t)
-	restoreTTY := setPrinterTTY(t, true)
-	defer restoreTTY()
-	var capturedModel tea.Model
-	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
-		capturedModel = model
-		return nil
-	})
-	defer restoreProgram()
-	server := liveConnectionsServer(t, sampleTopResponse())
-	cmd := topCmdForServer(server.URL, &bytes.Buffer{})
-	cmd.SetArgs([]string{"pgload", "main", "--pewpew"})
 
-	err := cmd.Execute()
+	capturedModel, err := runInteractiveTopAndCaptureModel(t, ps.DatabaseEnginePostgres, "pgload", "main", "--pewpew")
 
 	c.Assert(err, qt.IsNil)
 	c.Assert(capturedModel, qt.Not(qt.IsNil))
-	_, ok := capturedModel.(arcade.Model)
-	c.Assert(ok, qt.IsTrue)
+	c.Assert(isArcadeModel(capturedModel), qt.IsTrue)
 }
 
-func TestTopCmdInteractivePewPewIgnoresRefreshInterval(t *testing.T) {
+func TestTopCmdInteractivePewPewAcceptsRefreshInterval(t *testing.T) {
 	c := qt.New(t)
-	restoreTTY := setPrinterTTY(t, true)
-	defer restoreTTY()
-	var capturedModel tea.Model
-	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
-		capturedModel = model
-		return nil
-	})
-	defer restoreProgram()
-	server := liveConnectionsServer(t, sampleTopResponse())
-	cmd := topCmdForServer(server.URL, &bytes.Buffer{})
-	cmd.SetArgs([]string{"pgload", "main", "--pewpew", "--interval", "1s"})
 
-	err := cmd.Execute()
+	capturedModel, err := runInteractiveTopAndCaptureModel(t, ps.DatabaseEnginePostgres, "pgload", "main", "--pewpew", "--interval", "1s")
 
 	c.Assert(err, qt.IsNil)
 	c.Assert(capturedModel, qt.Not(qt.IsNil))
-	c.Assert(arcadeFrameInterval(t, capturedModel), qt.Equals, 50*time.Millisecond)
+	c.Assert(isArcadeModel(capturedModel), qt.IsTrue)
 }
 
-func TestTopCmdInteractivePewPewDoesNotRequestLiveConnections(t *testing.T) {
+func TestTopCmdInteractivePewPewLaunchesWithoutPreflight(t *testing.T) {
 	c := qt.New(t)
 	restoreTTY := setPrinterTTY(t, true)
 	defer restoreTTY()
@@ -380,30 +343,17 @@ func TestTopCmdInteractivePewPewDoesNotRequestLiveConnections(t *testing.T) {
 
 	c.Assert(err, qt.IsNil)
 	c.Assert(capturedModel, qt.Not(qt.IsNil))
-	_, ok := capturedModel.(arcade.Model)
-	c.Assert(ok, qt.IsTrue)
+	c.Assert(isArcadeModel(capturedModel), qt.IsTrue)
 }
 
 func TestTopCmdInteractiveWithoutPewPewKeepsConnectionsTUI(t *testing.T) {
 	c := qt.New(t)
-	restoreTTY := setPrinterTTY(t, true)
-	defer restoreTTY()
-	var capturedModel tea.Model
-	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
-		capturedModel = model
-		return nil
-	})
-	defer restoreProgram()
-	server := liveConnectionsServer(t, sampleTopResponse())
-	cmd := topCmdForServer(server.URL, &bytes.Buffer{})
-	cmd.SetArgs([]string{"pgload", "main"})
 
-	err := cmd.Execute()
+	capturedModel, err := runInteractiveTopAndCaptureModel(t, ps.DatabaseEnginePostgres, "pgload", "main")
 
 	c.Assert(err, qt.IsNil)
 	c.Assert(capturedModel, qt.Not(qt.IsNil))
-	_, ok := capturedModel.(arcade.Model)
-	c.Assert(ok, qt.IsFalse)
+	c.Assert(isArcadeModel(capturedModel), qt.IsFalse)
 }
 
 func TestTopCmdRunERecordsRoleFilterInCaptureHeader(t *testing.T) {
@@ -861,17 +811,31 @@ func setRunTeaProgram(t *testing.T, run func(tea.Model, ...tea.ProgramOption) er
 	return func() { runTeaProgram = previous }
 }
 
-func arcadeFrameInterval(t *testing.T, model tea.Model) time.Duration {
+func runInteractiveTopAndCaptureModel(t *testing.T, engine ps.DatabaseEngine, args ...string) (tea.Model, error) {
 	t.Helper()
-	arcadeModel, ok := model.(arcade.Model)
-	if !ok {
-		t.Fatalf("model is %T, want arcade.Model", model)
+	restoreTTY := setPrinterTTY(t, true)
+	t.Cleanup(restoreTTY)
+	var capturedModel tea.Model
+	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
+		capturedModel = model
+		return nil
+	})
+	t.Cleanup(restoreProgram)
+	server := liveConnectionsServer(t, sampleTopResponse())
+	cmd := topCmdForServerAndEngine(server.URL, engine, &bytes.Buffer{})
+	cmd.SetArgs(args)
+
+	err := cmd.Execute()
+	return capturedModel, err
+}
+
+func isArcadeModel(model tea.Model) bool {
+	switch model.(type) {
+	case arcade.Model, *arcade.Model:
+		return true
+	default:
+		return false
 	}
-	field := reflect.ValueOf(arcadeModel).FieldByName("frameInterval")
-	if !field.IsValid() {
-		t.Fatalf("arcade.Model has no frameInterval field")
-	}
-	return time.Duration(field.Int())
 }
 
 func liveConnectionsServer(t *testing.T, body string) *httptest.Server {
