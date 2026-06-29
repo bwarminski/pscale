@@ -334,7 +334,7 @@ func (r renderer) titleRows(width, height int) []titleRow {
 }
 
 func (r renderer) usesMarqueeTitle(width, height int) bool {
-	return !r.ascii && width >= 72 && height >= 25
+	return !r.ascii && width >= 72 && height >= 26
 }
 
 type starKind int

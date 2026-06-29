@@ -357,6 +357,21 @@ func TestWideShortViewUsesCompactQueryBlastTitle(t *testing.T) {
 	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")
 }
 
+func TestMinimumTallTitleViewUsesCompactTitleAndShowsPlayer(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	glyphs := defaultGlyphSet()
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 80, 27)
+
+	view := stripANSI(model.View())
+
+	c.Assert(model.boardHeight(), qt.Equals, 25)
+	c.Assert(view, qt.Contains, "QUERY BLAST")
+	c.Assert(view, qt.Contains, glyphs.Player)
+	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")
+}
+
 func TestCruiseHUDOmitsCombatLabelsAndFireDoesNotCreateBullets(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
