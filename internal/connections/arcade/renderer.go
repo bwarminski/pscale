@@ -154,9 +154,9 @@ func (r renderer) headerLines(m Model) []string {
 			}, "  "), width),
 			fitStyledLine(strings.Join([]string{
 				r.styles.HUDLabel.Render(fmt.Sprintf("%03d CONNS", m.connectionCount())),
-				r.styles.HUDLabel.Render("A/D MOVE"),
-				r.styles.HUDLabel.Render("SPACE FIRE"),
-				r.styles.HUDLabel.Render("P/Q"),
+				r.styles.HUDLabel.Render("A/D"),
+				r.styles.HUDLabel.Render("SPACE"),
+				r.styles.HUDLabel.Render("ESC/Q"),
 			}, " | "), width),
 		}
 	}
@@ -173,7 +173,7 @@ func (r renderer) headerLines(m Model) []string {
 			r.styles.HUDLabel.Render(fmt.Sprintf("CONNECTIONS %03d", m.connectionCount())),
 			r.styles.HUDLabel.Render("A/D MOVE"),
 			r.styles.HUDLabel.Render("SPACE FIRE"),
-			r.styles.HUDLabel.Render("P PAUSE"),
+			r.styles.HUDLabel.Render("ESC PAUSE"),
 			r.styles.HUDLabel.Render("Q QUIT"),
 		}, "   "), width),
 	}
