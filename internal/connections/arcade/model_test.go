@@ -335,11 +335,31 @@ func TestCruiseStarfieldMovesAcrossFrames(t *testing.T) {
 	before := stripANSI(model.View())
 
 	updated := updateFrame(t, model, time.Unix(1, 0))
-	updated = updateFrame(t, updated, time.Unix(1, int64(50*time.Millisecond)))
+	for i := 1; i <= starSparkleFrames; i++ {
+		updated = updateFrame(t, updated, time.Unix(1, int64(time.Duration(i)*50*time.Millisecond)))
+	}
 	after := stripANSI(updated.View())
 
 	c.Assert(after, qt.Not(qt.Equals), before)
 	c.Assert(after, qt.Contains, glyphs.Player)
+}
+
+func TestCruiseStarfieldDoesNotFlickerEveryFrame(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	at := time.Unix(1, 0)
+
+	model = updateFrame(t, model, at)
+	before := stripANSI(model.View())
+	for i := 1; i <= 6; i++ {
+		model = updateFrame(t, model, at.Add(time.Duration(i)*50*time.Millisecond))
+	}
+	after := stripANSI(model.View())
+
+	c.Assert(model.starScrollOffset(), qt.Equals, 0)
+	c.Assert(after, qt.Equals, before)
 }
 
 func TestCruiseStarfieldMovesAtReferenceSpeed(t *testing.T) {

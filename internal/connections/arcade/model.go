@@ -20,6 +20,7 @@ const (
 	maxFrameElapsed      = 250 * time.Millisecond
 	bulletRowsPerSecond  = 18
 	starCruiseDuration   = 8 * time.Second
+	starSparkleFrames    = 8
 )
 
 type Target struct {

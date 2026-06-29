@@ -346,12 +346,19 @@ func (r renderer) star(m Model, row, col, width, height int) starKind {
 	_, _ = fmt.Fprintf(h, "%s/%s/%s/%s/%d/%d/%d/%d", m.target.Database, m.target.Branch, m.target.Keyspace, m.target.Shard, width, height, sourceRow, col)
 	v := h.Sum32()
 	if v%47 == 0 {
-		if (int(v/47)+m.frameBucket)%11 == 0 {
+		if (int(v/47)+starSparkleBucket(m.frameBucket))%11 == 0 {
 			return brightStar
 		}
 		return dimStar
 	}
 	return noStar
+}
+
+func starSparkleBucket(frameBucket int) int {
+	if starSparkleFrames <= 1 {
+		return frameBucket
+	}
+	return frameBucket / starSparkleFrames
 }
 
 func starSourceRow(row, height, offset int) int {
