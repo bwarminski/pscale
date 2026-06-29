@@ -17,6 +17,7 @@ type GlyphSet struct {
 	Bullet           string
 	TitleLine1       string
 	TitleLine2       string
+	TitleLine3       string
 	StarDim          string
 	StarBright       string
 	FrameHorizontal  string
@@ -96,8 +97,9 @@ func defaultGlyphSet() GlyphSet {
 		PlayerThrust:     "╵",
 		EnemyBasic:       "◆",
 		Bullet:           "•",
-		TitleLine1:       "PEWPEW",
-		TitleLine2:       "PRESS ENTER TO START",
+		TitleLine1:       "QUERY BLAST",
+		TitleLine2:       "LIVE DATABASE ARCADE",
+		TitleLine3:       "PRESS ENTER TO START",
 		StarDim:          ".",
 		StarBright:       "·",
 		FrameHorizontal:  "═",
@@ -115,8 +117,9 @@ func asciiGlyphSet() GlyphSet {
 		PlayerThrust:     "|",
 		EnemyBasic:       "W",
 		Bullet:           "|",
-		TitleLine1:       "PEWPEW",
-		TitleLine2:       "PRESS ENTER TO START",
+		TitleLine1:       "QUERY BLAST",
+		TitleLine2:       "LIVE DATABASE ARCADE",
+		TitleLine3:       "PRESS ENTER TO START",
 		StarDim:          ".",
 		StarBright:       "*",
 		FrameHorizontal:  "-",
@@ -309,21 +312,29 @@ func (r renderer) titleRows(width, height int) []titleRow {
 		return []titleRow{
 			{rowOffset: 0, text: r.glyphs.TitleLine1, style: r.styles.Score},
 			{rowOffset: 2, text: r.glyphs.TitleLine2, style: r.styles.Status},
+			{rowOffset: 4, text: r.glyphs.TitleLine3, style: r.styles.Status},
 		}
 	}
 	return []titleRow{
-		{rowOffset: 0, text: "██████╗  ███████╗ ██╗    ██╗ ██████╗  ███████╗ ██╗    ██╗", style: r.styles.TitleEdge},
-		{rowOffset: 1, text: "██╔══██╗ ██╔════╝ ██║    ██║ ██╔══██╗ ██╔════╝ ██║    ██║", style: r.styles.TitleFace},
-		{rowOffset: 2, text: "██████╔╝ █████╗   ██║ █╗ ██║ ██████╔╝ █████╗   ██║ █╗ ██║", style: r.styles.TitleFace},
-		{rowOffset: 3, text: "██╔═══╝  ██╔══╝   ██║███╗██║ ██╔═══╝  ██╔══╝   ██║███╗██║", style: r.styles.TitleAccent},
-		{rowOffset: 4, text: "██║      ███████╗ ╚███╔███╔╝ ██║      ███████╗ ╚███╔███╔╝", style: r.styles.TitleEdge},
-		{rowOffset: 5, text: "╚═╝      ╚══════╝  ╚══╝╚══╝  ╚═╝      ╚══════╝  ╚══╝╚══╝", style: r.styles.TitleShadow},
-		{rowOffset: 7, text: r.glyphs.TitleLine2, style: r.styles.Status},
+		{rowOffset: 0, text: "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗", style: r.styles.TitleEdge},
+		{rowOffset: 1, text: "██╔═══██╗██║   ██║██╔════╝██╔══██╗╚██╗ ██╔╝", style: r.styles.TitleFace},
+		{rowOffset: 2, text: "██║   ██║██║   ██║█████╗  ██████╔╝ ╚████╔╝ ", style: r.styles.TitleFace},
+		{rowOffset: 3, text: "██║▄▄ ██║██║   ██║██╔══╝  ██╔══██╗  ╚██╔╝  ", style: r.styles.TitleAccent},
+		{rowOffset: 4, text: "╚██████╔╝╚██████╔╝███████╗██║  ██║   ██║   ", style: r.styles.TitleEdge},
+		{rowOffset: 5, text: " ╚══▀▀═╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝   ╚═╝   ", style: r.styles.TitleShadow},
+		{rowOffset: 7, text: "██████╗ ██╗      █████╗ ███████╗████████╗", style: r.styles.TitleFace},
+		{rowOffset: 8, text: "██╔══██╗██║     ██╔══██╗██╔════╝╚══██╔══╝", style: r.styles.TitleAccent},
+		{rowOffset: 9, text: "██████╔╝██║     ███████║███████╗   ██║   ", style: r.styles.TitleAccent},
+		{rowOffset: 10, text: "██╔══██╗██║     ██╔══██║╚════██║   ██║   ", style: r.styles.TitleFace},
+		{rowOffset: 11, text: "██████╔╝███████╗██║  ██║███████║   ██║   ", style: r.styles.TitleEdge},
+		{rowOffset: 12, text: "╚═════╝ ╚══════╝╚═╝  ╚═╝╚══════╝   ╚═╝   ", style: r.styles.TitleShadow},
+		{rowOffset: 14, text: r.glyphs.TitleLine2, style: r.styles.Status},
+		{rowOffset: 16, text: r.glyphs.TitleLine3, style: r.styles.Status},
 	}
 }
 
 func (r renderer) usesMarqueeTitle(width, height int) bool {
-	return !r.ascii && width >= 72 && height >= 16
+	return !r.ascii && width >= 72 && height >= 25
 }
 
 type starKind int
