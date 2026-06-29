@@ -216,9 +216,10 @@ func TestStarGlyphsAndStylesStaySubordinateToGameplaySprites(t *testing.T) {
 	glyphs := defaultGlyphSet()
 	styles := defaultStyles()
 
-	c.Assert(glyphs.StarDim, qt.Equals, "·")
-	c.Assert(glyphs.StarBright, qt.Equals, "∙")
+	c.Assert(glyphs.StarDim, qt.Equals, ".")
+	c.Assert(glyphs.StarBright, qt.Equals, "·")
 	c.Assert(glyphs.StarBright, qt.Not(qt.Equals), "✦")
+	c.Assert(glyphs.StarBright, qt.Not(qt.Equals), "∙")
 	c.Assert(glyphs.StarDim, qt.Not(qt.Equals), glyphs.EnemyBasic)
 	c.Assert(glyphs.StarBright, qt.Not(qt.Equals), glyphs.EnemyBasic)
 	c.Assert(styles.StarDim.GetFaint(), qt.IsTrue)
@@ -272,7 +273,7 @@ func TestStarfieldIsDeterministicForTargetAndBoardSize(t *testing.T) {
 	secondView := stripANSI(secondUpdated.(Model).View())
 
 	c.Assert(firstView, qt.Equals, secondView)
-	c.Assert(firstView, qt.Contains, "·")
+	c.Assert(firstView, qt.Contains, ".")
 }
 
 func TestStarfieldStaysSparseOnLargeBoard(t *testing.T) {
@@ -283,8 +284,8 @@ func TestStarfieldStaysSparseOnLargeBoard(t *testing.T) {
 
 	view := stripANSI(updated.(Model).View())
 
-	dimStars := strings.Count(view, "·")
-	brightStars := strings.Count(view, "∙")
+	dimStars := strings.Count(view, ".")
+	brightStars := strings.Count(view, "·")
 	c.Assert(dimStars <= 45, qt.IsTrue, qt.Commentf("dim stars=%d", dimStars))
 	c.Assert(dimStars >= 25, qt.IsTrue, qt.Commentf("dim stars=%d", dimStars))
 	c.Assert(brightStars <= 5, qt.IsTrue, qt.Commentf("bright stars=%d", brightStars))
@@ -306,16 +307,16 @@ func TestStarfieldAvoidsInitialFormationAndPlayerLane(t *testing.T) {
 		for row := enemy.row - 1; row <= enemy.row+1; row++ {
 			for col := enemy.col - 2; col <= enemy.col+2; col++ {
 				cell := string([]rune(lines[boardTop+row])[col])
+				c.Assert(cell, qt.Not(qt.Equals), ".", qt.Commentf("row=%d col=%d", row, col))
 				c.Assert(cell, qt.Not(qt.Equals), "·", qt.Commentf("row=%d col=%d", row, col))
-				c.Assert(cell, qt.Not(qt.Equals), "∙", qt.Commentf("row=%d col=%d", row, col))
 			}
 		}
 	}
 	for row := rendered.playerRow() - 2; row <= rendered.playerRow(); row++ {
 		for col := rendered.playerCol - 2; col <= rendered.playerCol+2; col++ {
 			cell := string([]rune(lines[boardTop+row])[col])
+			c.Assert(cell, qt.Not(qt.Equals), ".", qt.Commentf("row=%d col=%d", row, col))
 			c.Assert(cell, qt.Not(qt.Equals), "·", qt.Commentf("row=%d col=%d", row, col))
-			c.Assert(cell, qt.Not(qt.Equals), "∙", qt.Commentf("row=%d col=%d", row, col))
 		}
 	}
 }
