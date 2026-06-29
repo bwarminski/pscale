@@ -30,6 +30,15 @@ type FrameMsg struct {
 	At time.Time
 }
 
+type snapshotMsg struct {
+	list live.ConnectionList
+	err  error
+}
+
+type snapshotTickMsg struct {
+	At time.Time
+}
+
 type durationDoneMsg struct{}
 
 type enemy struct {
@@ -43,37 +52,46 @@ type bullet struct {
 }
 
 type Model struct {
-	ctx           context.Context
-	target        Target
-	snapshots     []live.ConnectionList
-	frameInterval time.Duration
-	lastFrame     time.Time
-	width         int
-	height        int
-	playerCol     int
-	bullets       []bullet
-	enemies       []enemy
-	paused        bool
-	score         int
-	duration      time.Duration
+	ctx               context.Context
+	client            ConnectionsClient
+	sort              live.SortMode
+	target            Target
+	refreshInterval   time.Duration
+	loadingSnapshot   bool
+	lastSnapshot      live.ConnectionList
+	hasSnapshot       bool
+	lastSnapshotError string
+	consecutiveErrors int
+	frameInterval     time.Duration
+	lastFrame         time.Time
+	width             int
+	height            int
+	playerCol         int
+	bullets           []bullet
+	enemies           []enemy
+	paused            bool
+	score             int
+	duration          time.Duration
 }
 
-func NewModel(ctx context.Context, target Target, snapshots []live.ConnectionList) Model {
+type ConnectionsClient interface {
+	List(context.Context, live.SortMode) (live.ConnectionList, error)
+}
+
+func NewModel(ctx context.Context, client ConnectionsClient, sort live.SortMode, target Target, refreshInterval time.Duration) Model {
 	width := defaultWidth
 	height := defaultHeight
 	return Model{
-		ctx:           ctx,
-		target:        target,
-		snapshots:     append([]live.ConnectionList(nil), snapshots...),
-		frameInterval: defaultFrameInterval,
-		width:         width,
-		height:        height,
-		playerCol:     width / 2,
-		enemies: []enemy{
-			{row: 3, col: width/2 - 8},
-			{row: 3, col: width / 2},
-			{row: 3, col: width/2 + 8},
-		},
+		ctx:             ctx,
+		client:          client,
+		sort:            sort,
+		target:          target,
+		refreshInterval: refreshInterval,
+		loadingSnapshot: client != nil,
+		frameInterval:   defaultFrameInterval,
+		width:           width,
+		height:          height,
+		playerCol:       width / 2,
 	}
 }
 
@@ -89,7 +107,10 @@ func FixtureSnapshots() []live.ConnectionList {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.frameTick(), m.durationTimer())
+	if m.client == nil {
+		return tea.Batch(m.frameTick(), m.durationTimer())
+	}
+	return tea.Batch(m.fetchSnapshot(), m.snapshotTick(), m.frameTick(), m.durationTimer())
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -98,7 +119,37 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = maxInt(msg.Width, minBoardWidth)
 		m.height = maxInt(msg.Height, 4)
 		m.playerCol = clampInt(m.playerCol, 1, m.boardWidth()-2)
-		m.placeFixtureEnemies()
+		m.placeSnapshotEnemies()
+		return m, nil
+	case snapshotTickMsg:
+		if m.client == nil {
+			return m, nil
+		}
+		if m.loadingSnapshot {
+			return m, m.snapshotTick()
+		}
+		m.loadingSnapshot = true
+		return m, tea.Batch(m.fetchSnapshot(), m.snapshotTick())
+	case snapshotMsg:
+		m.loadingSnapshot = false
+		if msg.err != nil {
+			m.consecutiveErrors++
+			m.lastSnapshotError = msg.err.Error()
+			return m, nil
+		}
+		if msg.list.HasUnreachableInstance() {
+			m.consecutiveErrors++
+			m.lastSnapshotError = "one or more instances unreachable"
+			if m.hasSnapshot {
+				return m, nil
+			}
+		} else {
+			m.consecutiveErrors = 0
+			m.lastSnapshotError = ""
+		}
+		m.lastSnapshot = msg.list
+		m.hasSnapshot = true
+		m.placeSnapshotEnemies()
 		return m, nil
 	case tea.KeyMsg:
 		return m.handleKey(msg)
@@ -164,6 +215,25 @@ func (m Model) frameTick() tea.Cmd {
 	})
 }
 
+func (m Model) fetchSnapshot() tea.Cmd {
+	if m.client == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		list, err := m.client.List(m.ctx, m.sort)
+		return snapshotMsg{list: list, err: err}
+	}
+}
+
+func (m Model) snapshotTick() tea.Cmd {
+	if m.refreshInterval <= 0 {
+		return nil
+	}
+	return tea.Tick(m.refreshInterval, func(t time.Time) tea.Msg {
+		return snapshotTickMsg{At: t}
+	})
+}
+
 func (m *Model) frameElapsed(at time.Time) time.Duration {
 	if m.lastFrame.IsZero() {
 		m.lastFrame = at
@@ -204,12 +274,21 @@ func (m *Model) advanceBullets(elapsed time.Duration) {
 	m.bullets = kept
 }
 
-func (m *Model) placeFixtureEnemies() {
-	center := m.boardWidth() / 2
-	m.enemies = []enemy{
-		{row: 3, col: clampInt(center-8, 1, m.boardWidth()-2)},
-		{row: 3, col: clampInt(center, 1, m.boardWidth()-2)},
-		{row: 3, col: clampInt(center+8, 1, m.boardWidth()-2)},
+func (m *Model) placeSnapshotEnemies() {
+	if !m.hasSnapshot || len(m.lastSnapshot.Connections) == 0 {
+		m.enemies = nil
+		return
+	}
+	count := len(m.lastSnapshot.Connections)
+	if count > 7 {
+		count = 7
+	}
+	row := clampInt(3, 1, m.boardHeight()-2)
+	step := maxInt(1, (m.boardWidth()-2)/(count+1))
+	m.enemies = m.enemies[:0]
+	for i := 0; i < count; i++ {
+		col := clampInt(1+step*(i+1), 1, m.boardWidth()-2)
+		m.enemies = append(m.enemies, enemy{row: row, col: col})
 	}
 }
 
@@ -233,10 +312,10 @@ func (m Model) playerRow() int {
 }
 
 func (m Model) connectionCount() int {
-	if len(m.snapshots) == 0 {
+	if !m.hasSnapshot {
 		return 0
 	}
-	return len(m.snapshots[0].Connections)
+	return len(m.lastSnapshot.Connections)
 }
 
 func inBounds(row, col, width, height int) bool {

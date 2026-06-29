@@ -2,6 +2,7 @@ package arcade
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	qt "github.com/frankban/quicktest"
 	"github.com/muesli/termenv"
+	live "github.com/planetscale/cli/internal/connections"
 )
 
 func stripANSI(s string) string {
@@ -30,6 +32,138 @@ func TestModelInitialViewShowsTargetAndReadOnlyMode(t *testing.T) {
 	c.Assert(view, qt.Contains, "READ-ONLY")
 	c.Assert(view, qt.Contains, glyphs.Player)
 	c.Assert(view, qt.Contains, glyphs.EnemyBasic)
+}
+
+func TestModelInitFetchesInitialSnapshot(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+
+	msg := runFetchCommand(t, model.Init())
+	updated, _ := model.Update(msg)
+	got := updated.(Model)
+
+	c.Assert(client.calls, qt.DeepEquals, []live.SortMode{live.SortByDuration})
+	c.Assert(got.loadingSnapshot, qt.IsFalse)
+	c.Assert(got.hasSnapshot, qt.IsTrue)
+	c.Assert(got.connectionCount(), qt.Equals, 1)
+}
+
+func TestModelRefreshTickFetchesNextSnapshot(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+		connectionSnapshot(20, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, cmd := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	c.Assert(model.loadingSnapshot, qt.IsTrue)
+	updated, _ = model.Update(runFetchCommand(t, cmd))
+	model = updated.(Model)
+
+	c.Assert(client.calls, qt.DeepEquals, []live.SortMode{live.SortByDuration, live.SortByDuration})
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+	c.Assert(model.lastSnapshot.Connections[0].PID, qt.Equals, 20)
+}
+
+func TestModelSnapshotTickDoesNotStartOverlappingFetch(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+		connectionSnapshot(20, live.SortByDuration),
+		connectionSnapshot(30, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, firstRefresh := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	updated, secondRefresh := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	c.Assert(runFetchCommandOK(t, secondRefresh), qt.IsFalse)
+	updated, _ = model.Update(runFetchCommand(t, firstRefresh))
+	model = updated.(Model)
+
+	c.Assert(client.calls, qt.DeepEquals, []live.SortMode{live.SortByDuration, live.SortByDuration})
+	c.Assert(model.lastSnapshot.Connections[0].PID, qt.Equals, 20)
+}
+
+func TestModelInitialSnapshotTickDoesNotOverlapInitialFetch(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+		connectionSnapshot(20, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+
+	_, cmd := model.Update(snapshotTickMsg{})
+
+	c.Assert(model.loadingSnapshot, qt.IsTrue)
+	c.Assert(runFetchCommandOK(t, cmd), qt.IsFalse)
+	c.Assert(client.calls, qt.HasLen, 0)
+}
+
+func TestModelSnapshotRefreshIsSeparateFromFrameAnimation(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, cmd := model.Update(FrameMsg{At: time.Unix(1, 0)})
+	model = updated.(Model)
+
+	c.Assert(runFetchCommandOK(t, cmd), qt.IsFalse)
+	c.Assert(client.calls, qt.DeepEquals, []live.SortMode{live.SortByDuration})
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+}
+
+func TestModelDegradedRefreshKeepsLastGoodSnapshot(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+		degradedSnapshot(20, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, cmd := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	updated, _ = model.Update(runFetchCommand(t, cmd))
+	model = updated.(Model)
+
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+	c.Assert(model.lastSnapshot.Connections[0].PID, qt.Equals, 10)
+	c.Assert(model.consecutiveErrors, qt.Equals, 1)
+	c.Assert(model.lastSnapshotError, qt.Not(qt.Equals), "")
+}
+
+func TestModelInitialDegradedSnapshotCanRender(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		degradedSnapshot(20, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	c.Assert(model.hasSnapshot, qt.IsTrue)
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+	c.Assert(model.lastSnapshot.Connections[0].PID, qt.Equals, 20)
+	c.Assert(model.consecutiveErrors, qt.Equals, 1)
+	c.Assert(model.lastSnapshotError, qt.Not(qt.Equals), "")
+	c.Assert(stripANSI(model.View()), qt.Contains, "CONNECTIONS 001")
 }
 
 func TestModelMovementAliasesMovePlayer(t *testing.T) {
@@ -161,7 +295,8 @@ func TestModelPausedTimeDoesNotAccumulateIntoResume(t *testing.T) {
 
 func TestModelQuitReturnsCommand(t *testing.T) {
 	c := qt.New(t)
-	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
+	client := &arcadeClientStub{lists: FixtureSnapshots()}
+	model := NewModel(context.Background(), client, live.SortByTransactionStart, Target{Database: "pgload", Branch: "main"}, time.Second)
 
 	_, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 
@@ -374,7 +509,10 @@ func newTestModel(t *testing.T, width, height int) Model {
 
 func newTestModelWithTarget(t *testing.T, target Target, width, height int) Model {
 	t.Helper()
-	model := NewModel(context.Background(), target, FixtureSnapshots())
+	client := &arcadeClientStub{lists: FixtureSnapshots()}
+	model := NewModel(context.Background(), client, live.SortByTransactionStart, target, time.Second)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
 	return resizeModel(t, model, width, height)
 }
 
@@ -423,4 +561,100 @@ func setANSI256ForTest() func() {
 		lipgloss.SetColorProfile(prevProfile)
 		lipgloss.SetHasDarkBackground(prevBackground)
 	}
+}
+
+type arcadeClientStub struct {
+	lists []live.ConnectionList
+	errs  []error
+	calls []live.SortMode
+}
+
+func (s *arcadeClientStub) List(ctx context.Context, sort live.SortMode) (live.ConnectionList, error) {
+	s.calls = append(s.calls, sort)
+	if len(s.errs) > 0 {
+		err := s.errs[0]
+		s.errs = s.errs[1:]
+		if err != nil {
+			return live.ConnectionList{}, err
+		}
+	}
+	if len(s.lists) == 0 {
+		return live.ConnectionList{}, errors.New("unexpected arcade list call")
+	}
+	list := s.lists[0]
+	s.lists = s.lists[1:]
+	return list, nil
+}
+
+func newLiveTestModel(t *testing.T, client *arcadeClientStub, sort live.SortMode) Model {
+	t.Helper()
+	return NewModel(context.Background(), client, sort, Target{Database: "pgload", Branch: "main"}, time.Millisecond)
+}
+
+func runFetchCommand(t *testing.T, cmd tea.Cmd) snapshotMsg {
+	t.Helper()
+	msg, ok := runFetchCommandMsg(t, cmd)
+	if !ok {
+		t.Fatal("fetch command did not return snapshotMsg")
+	}
+	return msg
+}
+
+func runFetchCommandOK(t *testing.T, cmd tea.Cmd) bool {
+	t.Helper()
+	_, ok := runFetchCommandMsg(t, cmd)
+	return ok
+}
+
+func runFetchCommandMsg(t *testing.T, cmd tea.Cmd) (snapshotMsg, bool) {
+	t.Helper()
+	cmds := []tea.Cmd{cmd}
+	for len(cmds) > 0 {
+		next := cmds[0]
+		cmds = cmds[1:]
+		msg, ok := commandMsg(t, next)
+		if !ok {
+			continue
+		}
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			cmds = append(cmds, batch...)
+			continue
+		}
+		if snapshot, ok := msg.(snapshotMsg); ok {
+			return snapshot, true
+		}
+	}
+	return snapshotMsg{}, false
+}
+
+func commandMsg(t *testing.T, cmd tea.Cmd) (tea.Msg, bool) {
+	t.Helper()
+	if cmd == nil {
+		return nil, false
+	}
+	result := make(chan tea.Msg, 1)
+	go func() {
+		result <- cmd()
+	}()
+	select {
+	case msg := <-result:
+		return msg, true
+	case <-time.After(100 * time.Millisecond):
+		return nil, false
+	}
+}
+
+func connectionSnapshot(pid int, sort live.SortMode) live.ConnectionList {
+	return live.NewConnectionList(time.Unix(int64(pid), 0), []live.Connection{{
+		PID:       pid,
+		Instance:  "primary",
+		State:     "active",
+		QueryText: "select 1",
+	}}, sort)
+}
+
+func degradedSnapshot(pid int, sort live.SortMode) live.ConnectionList {
+	list := connectionSnapshot(pid, sort)
+	list.Instances = []live.InstanceMeta{{ID: "primary", Role: "primary", Error: "timeout"}}
+	return list
 }

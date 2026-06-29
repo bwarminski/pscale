@@ -146,22 +146,21 @@ func runTop(ctx context.Context, cmd *cobra.Command, ch *cmdutil.Helper, args []
 		return err
 	}
 
+	source, err := newTopSource(ctx, ch, request)
+	if err != nil {
+		return err
+	}
+
 	if request.Interactive && flags.pewpew {
 		if request.Filter.active() {
 			fmt.Fprintln(cmd.ErrOrStderr(), request.Filter.describe())
 		}
-		target := flags.target()
-		return runArcade(ctx, arcade.Target{
+		return runArcade(ctx, source.Client, source.View.DefaultSort(), arcade.Target{
 			Database: request.Database,
 			Branch:   request.Branch,
-			Keyspace: target.Keyspace,
-			Shard:    target.Shard,
-		}, flags.duration)
-	}
-
-	source, err := newTopSource(ctx, ch, request)
-	if err != nil {
-		return err
+			Keyspace: source.Target.Keyspace,
+			Shard:    source.Target.Shard,
+		}, flags.duration, flags.interval)
 	}
 
 	return runTopWithSource(ctx, cmd, ch, request, source, flags)
@@ -375,11 +374,11 @@ func runInteractive(ctx context.Context, client tui.ConnectionsClient, duration,
 	return runTeaProgram(model, tea.WithAltScreen(), tea.WithContext(runCtx))
 }
 
-func runArcade(ctx context.Context, target arcade.Target, duration time.Duration) error {
+func runArcade(ctx context.Context, client arcade.ConnectionsClient, sort live.SortMode, target arcade.Target, duration, interval time.Duration) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	model := arcade.NewModel(runCtx, target, arcade.FixtureSnapshots()).WithDuration(duration)
+	model := arcade.NewModel(runCtx, client, sort, target, interval).WithDuration(duration)
 	return runTeaProgram(model, tea.WithAltScreen(), tea.WithContext(runCtx))
 }
 
