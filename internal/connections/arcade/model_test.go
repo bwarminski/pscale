@@ -211,6 +211,22 @@ func TestCoreGlyphsAreOneCellWide(t *testing.T) {
 	}
 }
 
+func TestStarGlyphsAndStylesStaySubordinateToGameplaySprites(t *testing.T) {
+	c := qt.New(t)
+	glyphs := defaultGlyphSet()
+	styles := defaultStyles()
+
+	c.Assert(glyphs.StarDim, qt.Equals, "·")
+	c.Assert(glyphs.StarBright, qt.Equals, "∙")
+	c.Assert(glyphs.StarBright, qt.Not(qt.Equals), "✦")
+	c.Assert(glyphs.StarDim, qt.Not(qt.Equals), glyphs.EnemyBasic)
+	c.Assert(glyphs.StarBright, qt.Not(qt.Equals), glyphs.EnemyBasic)
+	c.Assert(styles.StarDim.GetFaint(), qt.IsTrue)
+	c.Assert(styles.StarDim.GetBold(), qt.IsFalse)
+	c.Assert(styles.StarHot.GetBold(), qt.IsTrue)
+	c.Assert(styles.StarHot.GetFaint(), qt.IsFalse)
+}
+
 func TestStyledViewDoesNotOverflowTerminalWidth(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
@@ -240,7 +256,7 @@ func TestASCIIRendererUsesFallbackGlyphs(t *testing.T) {
 	c.Assert(view, qt.Not(qt.Contains), "▲")
 	c.Assert(view, qt.Not(qt.Contains), "◆")
 	c.Assert(view, qt.Not(qt.Contains), "•")
-	c.Assert(view, qt.Not(qt.Contains), "✦")
+	c.Assert(view, qt.Not(qt.Contains), "∙")
 }
 
 func TestStarfieldIsDeterministicForTargetAndBoardSize(t *testing.T) {
@@ -268,7 +284,7 @@ func TestStarfieldStaysSparseOnLargeBoard(t *testing.T) {
 	view := stripANSI(updated.(Model).View())
 
 	dimStars := strings.Count(view, "·")
-	brightStars := strings.Count(view, "✦")
+	brightStars := strings.Count(view, "∙")
 	c.Assert(dimStars <= 45, qt.IsTrue, qt.Commentf("dim stars=%d", dimStars))
 	c.Assert(dimStars >= 25, qt.IsTrue, qt.Commentf("dim stars=%d", dimStars))
 	c.Assert(brightStars <= 5, qt.IsTrue, qt.Commentf("bright stars=%d", brightStars))
@@ -291,7 +307,7 @@ func TestStarfieldAvoidsInitialFormationAndPlayerLane(t *testing.T) {
 			for col := enemy.col - 2; col <= enemy.col+2; col++ {
 				cell := string([]rune(lines[boardTop+row])[col])
 				c.Assert(cell, qt.Not(qt.Equals), "·", qt.Commentf("row=%d col=%d", row, col))
-				c.Assert(cell, qt.Not(qt.Equals), "✦", qt.Commentf("row=%d col=%d", row, col))
+				c.Assert(cell, qt.Not(qt.Equals), "∙", qt.Commentf("row=%d col=%d", row, col))
 			}
 		}
 	}
@@ -299,7 +315,7 @@ func TestStarfieldAvoidsInitialFormationAndPlayerLane(t *testing.T) {
 		for col := rendered.playerCol - 2; col <= rendered.playerCol+2; col++ {
 			cell := string([]rune(lines[boardTop+row])[col])
 			c.Assert(cell, qt.Not(qt.Equals), "·", qt.Commentf("row=%d col=%d", row, col))
-			c.Assert(cell, qt.Not(qt.Equals), "✦", qt.Commentf("row=%d col=%d", row, col))
+			c.Assert(cell, qt.Not(qt.Equals), "∙", qt.Commentf("row=%d col=%d", row, col))
 		}
 	}
 }
