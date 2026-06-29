@@ -74,6 +74,7 @@ type Model struct {
 	consecutiveErrors int
 	frameInterval     time.Duration
 	lastFrame         time.Time
+	frameBucket       int
 	width             int
 	height            int
 	playerCol         int
@@ -168,6 +169,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.paused {
 			return m, m.frameTick()
 		}
+		m.frameBucket++
 		m.advanceBullets(elapsed)
 		return m, m.frameTick()
 	case durationDoneMsg:

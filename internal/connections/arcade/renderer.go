@@ -249,7 +249,7 @@ func (r renderer) cell(m Model, row, col, width, height int) string {
 			return r.styles.Enemy.Render(r.glyphs.EnemyBasic)
 		}
 	}
-	star := r.star(m.target, row, col, width, height)
+	star := r.star(m, row, col, width, height)
 	switch star {
 	case brightStar:
 		return r.styles.StarHot.Render(r.glyphs.StarBright)
@@ -295,34 +295,50 @@ const (
 	brightStar
 )
 
-func (r renderer) star(target Target, row, col, width, height int) starKind {
+func (r renderer) star(m Model, row, col, width, height int) starKind {
 	if row <= 0 || row >= height-1 || col <= 0 || col >= width-1 {
 		return noStar
 	}
-	if inFormationLane(row, col, width, height) {
+	if r.inCruiseClearLane(m, row, col, width, height) {
 		return noStar
 	}
+	sourceRow := starSourceRow(row, height, m.frameBucket)
 	h := fnv.New32a()
-	_, _ = fmt.Fprintf(h, "%s/%s/%s/%s/%d/%d/%d/%d", target.Database, target.Branch, target.Keyspace, target.Shard, width, height, row, col)
+	_, _ = fmt.Fprintf(h, "%s/%s/%s/%s/%d/%d/%d/%d", m.target.Database, m.target.Branch, m.target.Keyspace, m.target.Shard, width, height, sourceRow, col)
 	v := h.Sum32()
-	if v%557 == 0 {
-		return brightStar
-	}
 	if v%47 == 0 {
+		if (int(v/47)+m.frameBucket)%11 == 0 {
+			return brightStar
+		}
 		return dimStar
 	}
 	return noStar
 }
 
-func inFormationLane(row, col, width, height int) bool {
-	center := width / 2
-	for _, enemyCol := range []int{center - 8, center, center + 8} {
-		if row >= 2 && row <= 4 && col >= enemyCol-3 && col <= enemyCol+3 {
+func starSourceRow(row, height, frameBucket int) int {
+	interiorHeight := height - 2
+	if interiorHeight <= 0 {
+		return row
+	}
+	return ((row - 1 + frameBucket) % interiorHeight) + 1
+}
+
+func (r renderer) inCruiseClearLane(m Model, row, col, width, height int) bool {
+	if m.titleVisible && m.cruiseStatus() == cruiseQuiet {
+		top := maxInt(2, height/3)
+		titleWidth := maxInt(len([]rune(r.glyphs.TitleLine1)), len([]rune(r.glyphs.TitleLine2)))
+		titleStart := maxInt(1, (width-titleWidth)/2-1)
+		titleEnd := titleStart + titleWidth + 1
+		if titleEnd > width-2 {
+			titleEnd = width - 2
+		}
+		if row >= top && row <= top+2 && col >= titleStart && col <= titleEnd {
 			return true
 		}
 	}
-	playerRow := height - 2
-	return row >= playerRow-2 && row <= playerRow && col >= center-3 && col <= center+3
+
+	playerRow := m.playerRow()
+	return row >= playerRow-2 && row <= playerRow && col >= m.playerCol-3 && col <= m.playerCol+3
 }
 
 func fitStyledLine(s string, width int) string {

@@ -230,6 +230,70 @@ func TestInitialViewShowsTitleAndStartAffordance(t *testing.T) {
 	c.Assert(view, qt.Contains, "READ-ONLY")
 }
 
+func TestCruiseStarfieldMovesAcrossFrames(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	glyphs := defaultGlyphSet()
+	before := stripANSI(model.View())
+
+	updated := updateFrame(t, model, time.Unix(1, 0))
+	updated = updateFrame(t, updated, time.Unix(1, int64(50*time.Millisecond)))
+	after := stripANSI(updated.View())
+
+	c.Assert(after, qt.Not(qt.Equals), before)
+	c.Assert(after, qt.Contains, glyphs.Player)
+}
+
+func TestCruiseStarfieldSparklesDeterministicallyForSameFrame(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	target := Target{Database: "pgload", Branch: "main"}
+	first := newTestModelWithTarget(t, target, 100, 28)
+	second := newTestModelWithTarget(t, target, 100, 28)
+	first.titleVisible = false
+	second.titleVisible = false
+	first.frameBucket = 13
+	second.frameBucket = 13
+	glyphs := defaultGlyphSet()
+
+	firstView := stripANSI(first.View())
+	secondView := stripANSI(second.View())
+
+	c.Assert(firstView, qt.Equals, secondView)
+	c.Assert(firstView, qt.Contains, glyphs.StarBright)
+}
+
+func TestASCIIQuietCruiseRendersTitleStarsAndPlayer(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+
+	view := stripANSI(newRenderer(rendererOptions{ASCII: true}).render(model))
+
+	c.Assert(view, qt.Contains, "PEWPEW")
+	c.Assert(view, qt.Contains, "PRESS ENTER")
+	c.Assert(view, qt.Contains, "A")
+	c.Assert(view, qt.Contains, ".")
+	c.Assert(view, qt.Not(qt.Contains), "▲")
+}
+
+func TestPausedCruiseViewStaysStableAcrossFrames(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	paused := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	before := stripANSI(paused.View())
+
+	updated := updateFrame(t, paused, time.Unix(1, 0))
+	updated = updateFrame(t, updated, time.Unix(1, int64(50*time.Millisecond)))
+	after := stripANSI(updated.View())
+
+	c.Assert(after, qt.Equals, before)
+	c.Assert(after, qt.Contains, "PAUSED")
+}
+
 func TestStartDismissesTitleWithoutFetchingSnapshot(t *testing.T) {
 	c := qt.New(t)
 	client := &arcadeClientStub{lists: []live.ConnectionList{
