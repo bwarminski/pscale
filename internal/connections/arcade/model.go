@@ -2,9 +2,7 @@ package arcade
 
 import (
 	"context"
-	"fmt"
 	"math"
-	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -123,38 +121,7 @@ func (m Model) WithDuration(duration time.Duration) Model {
 }
 
 func (m Model) View() string {
-	var out strings.Builder
-	for _, line := range m.headerLines() {
-		out.WriteString(line)
-		out.WriteByte('\n')
-	}
-
-	board := m.board()
-	for i, row := range board {
-		out.WriteString(string(row))
-		if i < len(board)-1 {
-			out.WriteByte('\n')
-		}
-	}
-	return out.String()
-}
-
-func (m Model) headerLines() []string {
-	status := "live"
-	if m.paused {
-		status = "paused"
-	}
-	if m.boardWidth() < 60 {
-		return []string{
-			fitLine(fmt.Sprintf("%s / %s", m.target.Database, m.target.Branch), m.boardWidth()),
-			fitLine(fmt.Sprintf("read-only arcade | %s | score %d", status, m.score), m.boardWidth()),
-			fitLine(fmt.Sprintf("%d conns | a/d move | space fire | p/q", m.connectionCount()), m.boardWidth()),
-		}
-	}
-	return []string{
-		fitLine(fmt.Sprintf("%s / %s | read-only arcade | %s | score %d", m.target.Database, m.target.Branch, status, m.score), m.boardWidth()),
-		fitLine(fmt.Sprintf("connections %d | controls: a/d move, space fire, p pause, q quit", m.connectionCount()), m.boardWidth()),
-	}
+	return newRenderer(rendererOptions{ASCII: useASCIIFallback()}).render(m)
 }
 
 func (m Model) playerColumn() int {
@@ -246,40 +213,19 @@ func (m *Model) placeFixtureEnemies() {
 	}
 }
 
-func (m Model) board() [][]rune {
-	width := m.boardWidth()
-	height := m.boardHeight()
-	board := make([][]rune, height)
-	for row := range board {
-		board[row] = []rune(strings.Repeat(" ", width))
-		board[row][0] = '|'
-		board[row][width-1] = '|'
-	}
-	for col := 0; col < width; col++ {
-		board[0][col] = '-'
-		board[height-1][col] = '-'
-	}
-	for _, enemy := range m.enemies {
-		if inBounds(enemy.row, enemy.col, width, height) {
-			board[enemy.row][enemy.col] = 'W'
-		}
-	}
-	for _, bullet := range m.bullets {
-		row := int(math.Round(bullet.row))
-		if inBounds(row, bullet.col, width, height) {
-			board[row][bullet.col] = '|'
-		}
-	}
-	board[m.playerRow()][m.playerCol] = '^'
-	return board
-}
-
 func (m Model) boardWidth() int {
 	return maxInt(m.width, minBoardWidth)
 }
 
 func (m Model) boardHeight() int {
-	return maxInt(m.height-len(m.headerLines()), 2)
+	return maxInt(m.height-m.headerLineCount(), 2)
+}
+
+func (m Model) headerLineCount() int {
+	if m.boardWidth() < 60 {
+		return 3
+	}
+	return 2
 }
 
 func (m Model) playerRow() int {
@@ -305,16 +251,6 @@ func clampInt(v, min, max int) int {
 		return max
 	}
 	return v
-}
-
-func fitLine(s string, width int) string {
-	if len(s) <= width {
-		return s
-	}
-	if width <= 1 {
-		return s[:maxInt(width, 0)]
-	}
-	return s[:width-1] + "~"
 }
 
 func maxInt(a, b int) int {
