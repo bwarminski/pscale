@@ -2,6 +2,8 @@ package arcade
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	qt "github.com/frankban/quicktest"
 	"github.com/muesli/termenv"
+	live "github.com/planetscale/cli/internal/connections"
 )
 
 func stripANSI(s string) string {
@@ -29,7 +32,683 @@ func TestModelInitialViewShowsTargetAndReadOnlyMode(t *testing.T) {
 	c.Assert(view, qt.Contains, "MAIN")
 	c.Assert(view, qt.Contains, "READ-ONLY")
 	c.Assert(view, qt.Contains, glyphs.Player)
-	c.Assert(view, qt.Contains, glyphs.EnemyBasic)
+}
+
+func TestModelInitFetchesInitialSnapshot(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+
+	msg := runFetchCommand(t, model.Init())
+	updated, _ := model.Update(msg)
+	got := updated.(Model)
+
+	c.Assert(client.calls, qt.DeepEquals, []live.SortMode{live.SortByDuration})
+	c.Assert(got.loadingSnapshot, qt.IsFalse)
+	c.Assert(got.hasSnapshot, qt.IsTrue)
+	c.Assert(got.connectionCount(), qt.Equals, 1)
+}
+
+func TestModelRefreshTickFetchesNextSnapshot(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+		connectionSnapshot(20, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, cmd := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	c.Assert(model.loadingSnapshot, qt.IsTrue)
+	updated, _ = model.Update(runFetchCommand(t, cmd))
+	model = updated.(Model)
+
+	c.Assert(client.calls, qt.DeepEquals, []live.SortMode{live.SortByDuration, live.SortByDuration})
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+	c.Assert(model.lastSnapshot.Connections[0].PID, qt.Equals, 20)
+}
+
+func TestModelSnapshotTickDoesNotStartOverlappingFetch(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+		connectionSnapshot(20, live.SortByDuration),
+		connectionSnapshot(30, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, firstRefresh := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	updated, secondRefresh := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	c.Assert(runFetchCommandOK(t, secondRefresh), qt.IsFalse)
+	updated, _ = model.Update(runFetchCommand(t, firstRefresh))
+	model = updated.(Model)
+
+	c.Assert(client.calls, qt.DeepEquals, []live.SortMode{live.SortByDuration, live.SortByDuration})
+	c.Assert(model.lastSnapshot.Connections[0].PID, qt.Equals, 20)
+}
+
+func TestModelInitialSnapshotTickDoesNotOverlapInitialFetch(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+		connectionSnapshot(20, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+
+	updated, cmd := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+
+	c.Assert(model.loadingSnapshot, qt.IsTrue)
+	c.Assert(runFetchCommandOK(t, cmd), qt.IsFalse)
+	c.Assert(client.calls, qt.HasLen, 0)
+}
+
+func TestModelSnapshotRefreshIsSeparateFromFrameAnimation(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, cmd := model.Update(FrameMsg{At: time.Unix(1, 0)})
+	model = updated.(Model)
+
+	c.Assert(runFetchCommandOK(t, cmd), qt.IsFalse)
+	c.Assert(client.calls, qt.DeepEquals, []live.SortMode{live.SortByDuration})
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+}
+
+func TestModelDegradedRefreshKeepsLastGoodSnapshot(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+		degradedSnapshot(20, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, cmd := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	updated, _ = model.Update(runFetchCommand(t, cmd))
+	model = updated.(Model)
+
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+	c.Assert(model.lastSnapshot.Connections[0].PID, qt.Equals, 10)
+	c.Assert(model.consecutiveErrors, qt.Equals, 1)
+	c.Assert(model.lastSnapshotError, qt.Not(qt.Equals), "")
+}
+
+func TestModelInitialDegradedSnapshotCanRender(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		degradedSnapshot(20, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	c.Assert(model.hasSnapshot, qt.IsTrue)
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+	c.Assert(model.lastSnapshot.Connections[0].PID, qt.Equals, 20)
+	c.Assert(model.consecutiveErrors, qt.Equals, 1)
+	c.Assert(model.lastSnapshotError, qt.Not(qt.Equals), "")
+	c.Assert(stripANSI(model.View()), qt.Contains, "CONNECTIONS 001")
+}
+
+func TestHUDShowsSnapshotFreshness(t *testing.T) {
+	c := qt.New(t)
+	capturedAt := time.Unix(10, 0)
+	model := newModelWithSnapshot(t, live.NewConnectionList(capturedAt, []live.Connection{{
+		PID:       10,
+		Instance:  "primary",
+		State:     "active",
+		QueryText: "select 1",
+	}}, live.SortByDuration))
+	model.now = func() time.Time {
+		return capturedAt.Add(2 * time.Second)
+	}
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "CONNECTIONS 001")
+	c.Assert(view, qt.Contains, "2s AGO")
+}
+
+func TestHUDKeepsLastSnapshotAfterRefreshError(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{
+		lists: []live.ConnectionList{
+			connectionSnapshot(10, live.SortByDuration),
+		},
+		errs: []error{nil, errors.New("refresh failed")},
+	}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, cmd := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	updated, _ = model.Update(runFetchCommand(t, cmd))
+	model = updated.(Model)
+
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+	c.Assert(stripANSI(model.View()), qt.Contains, "REFRESH ERROR")
+}
+
+func TestSnapshotDoesNotCreateEnemiesBeforeWaveSystem(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = resizeModel(t, updated.(Model), 80, 24)
+
+	c.Assert(model.hasSnapshot, qt.IsTrue)
+	c.Assert(model.connectionCount(), qt.Equals, 1)
+	c.Assert(model.enemies, qt.HasLen, 0)
+	c.Assert(stripANSI(model.View()), qt.Not(qt.Contains), defaultGlyphSet().EnemyBasic)
+}
+
+func TestQuietCruiseIncludesEmptyIdleAndSleepSnapshots(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		connections []live.Connection
+	}{
+		{name: "empty"},
+		{name: "blank state", connections: []live.Connection{{PID: 10, Instance: "primary"}}},
+		{name: "idle", connections: []live.Connection{{PID: 10, Instance: "primary", State: " idle "}}},
+		{name: "sleep", connections: []live.Connection{{PID: 10, Instance: "primary", State: "SLEEP"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			forceUnicodeForTest(t)
+			model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), tt.connections, live.SortByDuration))
+			model.titleVisible = false
+			view := stripANSI(model.View())
+
+			c.Assert(model.cruiseStatus(), qt.Equals, cruiseQuiet)
+			c.Assert(view, qt.Contains, "QUIET")
+			c.Assert(view, qt.Not(qt.Contains), defaultGlyphSet().EnemyBasic)
+		})
+	}
+}
+
+func TestActiveSnapshotShowsActivityDetectedBeforeWaveSystem(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select 1"},
+		{PID: 11, Instance: "primary", State: "idle in transaction"},
+	}, live.SortByDuration))
+	view := stripANSI(model.View())
+
+	c.Assert(model.cruiseStatus(), qt.Equals, cruiseActivity)
+	c.Assert(view, qt.Contains, "ACTIVITY DETECTED")
+	c.Assert(view, qt.Not(qt.Contains), defaultGlyphSet().EnemyBasic)
+}
+
+func TestQuietCruiseMessageAppearsAfterQuietPeriod(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+
+	c.Assert(stripANSI(model.View()), qt.Not(qt.Contains), "No queries on radar.")
+
+	updated := updateFrame(t, model, time.Unix(1, 0))
+	for i := 1; i <= 300; i++ {
+		updated = updateFrame(t, updated, time.Unix(1, 0).Add(time.Duration(i)*50*time.Millisecond))
+		if containsQuietMessage(stripANSI(updated.View())) {
+			break
+		}
+	}
+
+	c.Assert(containsQuietMessage(stripANSI(updated.View())), qt.IsTrue)
+}
+
+func TestQuietCruiseMessageDisappearsWhenActivityArrives(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+	model.quietMessage = "No queries on radar."
+
+	updated, _ := model.Update(snapshotMsg{list: live.NewConnectionList(time.Unix(11, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select 1"},
+	}, live.SortByDuration)})
+	model = updated.(Model)
+
+	view := stripANSI(model.View())
+	c.Assert(model.cruiseStatus(), qt.Equals, cruiseActivity)
+	c.Assert(view, qt.Contains, "ACTIVITY DETECTED")
+	c.Assert(containsQuietMessage(view), qt.IsFalse)
+}
+
+func TestQuietCruiseMessageDoesNotRenderDuringRefreshError(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model.quietMessage = "No queries on radar."
+	model.lastSnapshotError = "refresh failed"
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "REFRESH ERROR")
+	c.Assert(containsQuietMessage(view), qt.IsFalse)
+}
+
+func TestTitleAbsorbsGameplayKeysUntilStart(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	start := model.playerColumn()
+
+	space := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
+	left := updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+
+	c.Assert(space.bulletCount(), qt.Equals, 0)
+	c.Assert(left.playerColumn(), qt.Equals, start)
+}
+
+func TestTitleRemainsVisibleUntilStartAcrossSnapshotStates(t *testing.T) {
+	tests := []struct {
+		name  string
+		model Model
+	}{
+		{
+			name:  "connecting",
+			model: resizeModel(t, NewModel(context.Background(), &arcadeClientStub{}, live.SortByDuration, Target{Database: "pgload", Branch: "main"}, time.Second), 80, 24),
+		},
+		{
+			name:  "activity",
+			model: newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{{PID: 10, Instance: "primary", State: "active"}}, live.SortByDuration)),
+		},
+		{
+			name: "refresh error with last good",
+			model: func() Model {
+				model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+				model.lastSnapshotError = "refresh failed"
+				return model
+			}(),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			forceUnicodeForTest(t)
+
+			view := stripANSI(tt.model.View())
+
+			c.Assert(titleHasQueryBlastBrand(view), qt.IsTrue)
+			c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
+			c.Assert(view, qt.Contains, "PRESS ENTER TO START")
+		})
+	}
+}
+
+func queryBlastMarqueeSubstrings() []string {
+	return []string{
+		"██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗",
+		"██╔═══██╗██║   ██║██╔════╝██╔══██╗╚██╗ ██╔╝",
+		"██║   ██║██║   ██║█████╗  ██████╔╝ ╚████╔╝ ",
+		"██║▄▄ ██║██║   ██║██╔══╝  ██╔══██╗  ╚██╔╝  ",
+		"╚██████╔╝╚██████╔╝███████╗██║  ██║   ██║   ",
+		" ╚══▀▀═╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝   ╚═╝   ",
+		"██████╗ ██╗      █████╗ ███████╗████████╗",
+		"██╔══██╗██║     ██╔══██╗██╔════╝╚══██╔══╝",
+		"██████╔╝██║     ███████║███████╗   ██║   ",
+		"██╔══██╗██║     ██╔══██║╚════██║   ██║   ",
+		"██████╔╝███████╗██║  ██║███████║   ██║   ",
+		"╚═════╝ ╚══════╝╚═╝  ╚═╝╚══════╝   ╚═╝   ",
+		"LIVE DATABASE ARCADE",
+		"PRESS ENTER TO START",
+	}
+}
+
+func titleHasQueryBlastBrand(view string) bool {
+	return strings.Contains(view, "QUERY BLAST") || strings.Contains(view, queryBlastMarqueeSubstrings()[0])
+}
+
+func TestInitialViewShowsTitleAndStartAffordance(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	view := stripANSI(model.View())
+
+	c.Assert(titleHasQueryBlastBrand(view), qt.IsTrue)
+	c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
+	c.Assert(view, qt.Contains, "PRESS ENTER TO START")
+	c.Assert(view, qt.Contains, "READ-ONLY")
+}
+
+func TestTallWideViewShowsFullQueryBlastTitle(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 140, 42)
+
+	view := stripANSI(model.View())
+
+	for _, row := range queryBlastMarqueeSubstrings() {
+		c.Assert(view, qt.Contains, row, qt.Commentf("missing row %q", row))
+	}
+	c.Assert(view, qt.Not(qt.Contains), "QUERY BLAST")
+}
+
+func TestShortUsableWideViewShowsFullQueryBlastTitle(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	defer setANSI256ForTest()()
+
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 110, 25)
+
+	view := stripANSI(model.View())
+
+	for _, row := range queryBlastMarqueeSubstrings() {
+		c.Assert(view, qt.Contains, row, qt.Commentf("missing row %q", row))
+	}
+	c.Assert(view, qt.Contains, defaultGlyphSet().Player)
+	c.Assert(titleHasBlankRowBeforePlayer(t, view), qt.IsTrue)
+	c.Assert(view, qt.Not(qt.Contains), "QUERY BLAST\n")
+}
+
+func TestTooShortWideViewUsesCompactTitle(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 110, 23)
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "QUERY BLAST")
+	c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
+	c.Assert(view, qt.Contains, "PRESS ENTER TO START")
+	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")
+	c.Assert(view, qt.Contains, defaultGlyphSet().Player)
+}
+
+func titleHasBlankRowBeforePlayer(t *testing.T, view string) bool {
+	t.Helper()
+	lines := strings.Split(view, "\n")
+	lastTitle := -1
+	player := -1
+	for i, line := range lines {
+		if strings.Contains(line, "PRESS ENTER TO START") {
+			lastTitle = i
+		}
+		if strings.Contains(line, defaultGlyphSet().Player) {
+			player = i
+		}
+	}
+	if lastTitle < 0 || player < 0 || lastTitle+1 >= player {
+		return false
+	}
+	separator := strings.Trim(lines[lastTitle+1], " ║|")
+	return separator == ""
+}
+
+func TestWideShortViewUsesCompactQueryBlastTitle(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 140, 23)
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "QUERY BLAST")
+	c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
+	c.Assert(view, qt.Contains, "PRESS ENTER TO START")
+	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")
+}
+
+func TestMinimumTallTitleViewUsesCompactTitleAndShowsPlayer(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	glyphs := defaultGlyphSet()
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 80, 23)
+
+	view := stripANSI(model.View())
+
+	c.Assert(model.boardHeight(), qt.Equals, 21)
+	c.Assert(view, qt.Contains, "QUERY BLAST")
+	c.Assert(view, qt.Contains, glyphs.Player)
+	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")
+}
+
+func TestCruiseHUDOmitsCombatLabelsAndSpaceCreatesLocalBullets(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Not(qt.Contains), "SCORE")
+	c.Assert(view, qt.Not(qt.Contains), "FIRE")
+
+	space := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
+	enter := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEnter})
+
+	c.Assert(space.bulletCount(), qt.Equals, 1)
+	c.Assert(space.score, qt.Equals, 0)
+	c.Assert(space.enemies, qt.HasLen, 0)
+	c.Assert(enter.bulletCount(), qt.Equals, 0)
+}
+
+func TestCruiseStarfieldMovesAcrossFrames(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	glyphs := defaultGlyphSet()
+	before := stripANSI(model.View())
+
+	updated := updateFrame(t, model, time.Unix(1, 0))
+	for i := 1; i <= 8; i++ {
+		updated = updateFrame(t, updated, time.Unix(1, int64(time.Duration(i)*50*time.Millisecond)))
+	}
+	after := stripANSI(updated.View())
+
+	c.Assert(after, qt.Not(qt.Equals), before)
+	c.Assert(after, qt.Contains, glyphs.Player)
+}
+
+func TestCruiseStarfieldMovesAtReferenceSpeed(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 80, 24)
+	startOffset := model.starScrollOffset()
+	at := time.Unix(1, 0)
+
+	model = updateFrame(t, model, at)
+	for i := 1; i <= 20; i++ {
+		model = updateFrame(t, model, at.Add(time.Duration(i)*50*time.Millisecond))
+	}
+
+	moved := model.starScrollOffset() - startOffset
+	c.Assert(moved >= 5, qt.IsTrue, qt.Commentf("moved=%d", moved))
+	c.Assert(moved <= 6, qt.IsTrue, qt.Commentf("moved=%d", moved))
+}
+
+func TestCruiseStarfieldSparklesDeterministicallyForSameFrame(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	target := Target{Database: "pgload", Branch: "main"}
+	first := newTestModelWithTarget(t, target, 100, 28)
+	second := newTestModelWithTarget(t, target, 100, 28)
+	first.titleVisible = false
+	second.titleVisible = false
+	first.frameBucket = 13
+	second.frameBucket = 13
+	glyphs := defaultGlyphSet()
+
+	firstView := stripANSI(first.View())
+	secondView := stripANSI(second.View())
+
+	c.Assert(firstView, qt.Equals, secondView)
+	c.Assert(firstView, qt.Contains, glyphs.StarBright)
+}
+
+func TestCruiseStarfieldTwinklesPerStarWithoutGlobalFlicker(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+	twinkled := updateFrame(t, model, time.Unix(1, 0))
+	for i := 1; i <= 100; i++ {
+		twinkled = updateFrame(t, twinkled, time.Unix(1, 0).Add(time.Duration(i)*time.Millisecond))
+	}
+
+	before := starCells(stripANSI(model.View()))
+	after := starCells(stripANSI(twinkled.View()))
+
+	presenceChanged := changedStarPresence(before, after)
+	visible := len(before) + len(after)
+
+	c.Assert(twinkled.starScrollOffset(), qt.Equals, model.starScrollOffset())
+	c.Assert(presenceChanged > 0, qt.IsTrue, qt.Commentf("changed=%d", presenceChanged))
+	c.Assert(presenceChanged < visible/2, qt.IsTrue, qt.Commentf("changed=%d visible=%d", presenceChanged, visible))
+}
+
+func TestCruiseStarfieldPauseFreezesRandomSparkle(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+	model = updateFrame(t, model, time.Unix(1, 0))
+	paused := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+
+	before := stripANSI(paused.View())
+	for i := 1; i <= 20; i++ {
+		paused = updateFrame(t, paused, time.Unix(1, 0).Add(time.Duration(i)*50*time.Millisecond))
+	}
+
+	c.Assert(stripANSI(paused.View()), qt.Equals, before)
+}
+
+func TestCruiseStarfieldDensityStaysQuiet(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+
+	view := stripANSI(model.View())
+	stars := starCells(view)
+	boardCells := (model.boardWidth() - 2) * (model.boardHeight() - 2)
+
+	c.Assert(len(stars) > 0, qt.IsTrue)
+	c.Assert(len(stars) < boardCells*2/100, qt.IsTrue, qt.Commentf("stars=%d cells=%d", len(stars), boardCells))
+}
+
+func starCells(view string) map[string]string {
+	glyphs := defaultGlyphSet()
+	cells := map[string]string{}
+	for row, line := range strings.Split(view, "\n") {
+		for col, cell := range strings.Split(line, "") {
+			if cell == glyphs.StarDim || cell == glyphs.StarBright {
+				cells[fmt.Sprintf("%d:%d", row, col)] = cell
+			}
+		}
+	}
+	return cells
+}
+
+func changedStarPresence(before, after map[string]string) int {
+	changed := 0
+	for key := range before {
+		if _, ok := after[key]; !ok {
+			changed++
+		}
+	}
+	for key := range after {
+		if _, ok := before[key]; !ok {
+			changed++
+		}
+	}
+	return changed
+}
+
+func containsQuietMessage(view string) bool {
+	for _, message := range quietMessages {
+		if strings.Contains(view, message) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestASCIIQuietCruiseRendersTitleStarsAndPlayer(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+
+	view := stripANSI(newRenderer(rendererOptions{ASCII: true}).render(model))
+
+	c.Assert(view, qt.Contains, "QUERY BLAST")
+	c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
+	c.Assert(view, qt.Contains, "PRESS ENTER TO START")
+	c.Assert(view, qt.Contains, "A")
+	c.Assert(view, qt.Contains, ".")
+	c.Assert(view, qt.Not(qt.Contains), "▲")
+}
+
+func TestPausedCruiseViewStaysStableAcrossFrames(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.now = func() time.Time { return time.Unix(12, 0) }
+	model.titleVisible = false
+	paused := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	before := stripANSI(paused.View())
+
+	updated := updateFrame(t, paused, time.Unix(1, 0))
+	updated = updateFrame(t, updated, time.Unix(1, int64(50*time.Millisecond)))
+	after := stripANSI(updated.View())
+
+	c.Assert(after, qt.Equals, before)
+	c.Assert(after, qt.Contains, "PAUSED")
+}
+
+func TestStartDismissesTitleWithoutFetchingSnapshot(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+
+	c.Assert(client.calls, qt.DeepEquals, []live.SortMode{live.SortByDuration})
+	c.Assert(cmd, qt.IsNil)
+	c.Assert(model.titleVisible, qt.IsFalse)
+	c.Assert(model.bulletCount(), qt.Equals, 0)
+	c.Assert(stripANSI(model.View()), qt.Not(qt.Contains), "PRESS ENTER")
 }
 
 func TestModelMovementAliasesMovePlayer(t *testing.T) {
@@ -41,15 +720,18 @@ func TestModelMovementAliasesMovePlayer(t *testing.T) {
 		{name: "left arrow", key: tea.KeyMsg{Type: tea.KeyLeft}, wantDelta: -1},
 		{name: "h", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("h")}, wantDelta: -1},
 		{name: "a", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")}, wantDelta: -1},
+		{name: "A", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("A")}, wantDelta: -1},
 		{name: "right arrow", key: tea.KeyMsg{Type: tea.KeyRight}, wantDelta: 1},
 		{name: "l", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")}, wantDelta: 1},
 		{name: "d", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}, wantDelta: 1},
+		{name: "D", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("D")}, wantDelta: 1},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := qt.New(t)
 			model := newTestModel(t, 80, 16)
+			model.titleVisible = false
 			start := model.playerColumn()
 
 			updated := updateKey(t, model, tt.key)
@@ -62,6 +744,7 @@ func TestModelMovementAliasesMovePlayer(t *testing.T) {
 func TestModelMovementStaysWithinBoard(t *testing.T) {
 	c := qt.New(t)
 	model := newTestModel(t, 40, 16)
+	model.titleVisible = false
 
 	for i := 0; i < 100; i++ {
 		model = updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
@@ -74,30 +757,52 @@ func TestModelMovementStaysWithinBoard(t *testing.T) {
 	c.Assert(model.playerColumn(), qt.Equals, model.boardWidth()-2)
 }
 
-func TestModelFireCreatesBulletAndFrameMovesIt(t *testing.T) {
+func TestModelSpaceCreatesLocalBulletsInCruise(t *testing.T) {
+	c := qt.New(t)
+	model := newTestModel(t, 40, 16)
+	model.titleVisible = false
+
+	space := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
+	enter := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEnter})
+
+	c.Assert(space.bulletCount(), qt.Equals, 1)
+	c.Assert(space.firstBulletRow(), qt.Equals, model.playerRow()-1)
+	c.Assert(space.score, qt.Equals, 0)
+	c.Assert(space.enemies, qt.HasLen, 0)
+	c.Assert(enter.bulletCount(), qt.Equals, 0)
+}
+
+func TestModelFrameMessagesAdvanceCruiseAnimation(t *testing.T) {
 	c := qt.New(t)
 	model := newTestModel(t, 40, 16)
 
-	fired := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
-	c.Assert(fired.bulletCount(), qt.Equals, 1)
-	startRow := fired.firstBulletRow()
-
-	updated := updateFrame(t, fired, time.Unix(1, 0))
+	updated := updateFrame(t, model, time.Unix(1, 0))
 	updated = updateFrame(t, updated, time.Unix(1, int64(100*time.Millisecond)))
 
-	c.Assert(updated.bulletCount(), qt.Equals, 1)
-	c.Assert(updated.firstBulletRow() < startRow, qt.IsTrue)
+	c.Assert(updated.frameBucket, qt.Equals, model.frameBucket+2)
 }
 
-func TestModelFrameMovementUsesElapsedTime(t *testing.T) {
-	c := qt.New(t)
-	delta100ms := bulletDeltaAfter(t, 100*time.Millisecond)
-	delta200ms := bulletDeltaAfter(t, 200*time.Millisecond)
+func TestModelFrameIntervalAdaptsToViewportWidth(t *testing.T) {
+	tests := []struct {
+		name  string
+		width int
+		want  time.Duration
+	}{
+		{name: "normal", width: 80, want: 50 * time.Millisecond},
+		{name: "wide", width: 120, want: 75 * time.Millisecond},
+		{name: "very wide", width: 180, want: 100 * time.Millisecond},
+	}
 
-	c.Assert(delta100ms > 0, qt.IsTrue)
-	c.Assert(delta200ms > delta100ms, qt.IsTrue)
-	c.Assert(delta200ms > delta100ms*1.9, qt.IsTrue)
-	c.Assert(delta200ms < delta100ms*2.1, qt.IsTrue)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			model := newTestModel(t, 80, 24)
+
+			updated := resizeModel(t, model, tt.width, 24)
+
+			c.Assert(updated.frameInterval, qt.Equals, tt.want)
+		})
+	}
 }
 
 func TestModelPauseKeysTogglePause(t *testing.T) {
@@ -107,6 +812,7 @@ func TestModelPauseKeysTogglePause(t *testing.T) {
 	}{
 		{name: "esc", key: tea.KeyMsg{Type: tea.KeyEsc}},
 		{name: "p", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")}},
+		{name: "P", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("P")}},
 	}
 
 	for _, tt := range tests {
@@ -123,45 +829,59 @@ func TestModelPauseKeysTogglePause(t *testing.T) {
 	}
 }
 
-func TestModelPauseStopsAndResumesFrameMovement(t *testing.T) {
+func TestModelQuitKeysReturnQuitCommand(t *testing.T) {
+	for _, key := range []tea.KeyMsg{
+		{Type: tea.KeyRunes, Runes: []rune("q")},
+		{Type: tea.KeyRunes, Runes: []rune("Q")},
+		{Type: tea.KeyCtrlC},
+	} {
+		t.Run(key.String(), func(t *testing.T) {
+			c := qt.New(t)
+			model := newTestModel(t, 40, 16)
+
+			_, cmd := model.Update(key)
+
+			c.Assert(cmd, qt.IsNotNil)
+		})
+	}
+}
+
+func TestModelPauseStopsAndResumesFrameAnimation(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	model := newTestModel(t, 40, 16)
-	model = updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
 	paused := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEsc})
-	startRow := paused.firstBulletRow()
+	startBucket := paused.frameBucket
 
 	updated := updateFrame(t, paused, time.Unix(1, 0))
 
-	c.Assert(updated.firstBulletRow(), qt.Equals, startRow)
+	c.Assert(updated.frameBucket, qt.Equals, startBucket)
 	c.Assert(stripANSI(updated.View()), qt.Contains, "PAUSED")
 
 	resumed := updateKey(t, updated, tea.KeyMsg{Type: tea.KeyEsc})
 	updated = updateFrame(t, resumed, time.Unix(1, int64(100*time.Millisecond)))
 
-	c.Assert(updated.firstBulletRow() < startRow, qt.IsTrue)
+	c.Assert(updated.frameBucket, qt.Equals, startBucket+1)
 }
 
 func TestModelPausedTimeDoesNotAccumulateIntoResume(t *testing.T) {
 	c := qt.New(t)
 	model := newTestModel(t, 40, 16)
-	fired := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
-	startRow := float64(fired.bullets[0].row)
+	startBucket := model.frameBucket
 
-	updated := updateFrame(t, fired, time.Unix(1, 0))
+	updated := updateFrame(t, model, time.Unix(1, 0))
 	updated = updateKey(t, updated, tea.KeyMsg{Type: tea.KeyEsc})
 	updated = updateFrame(t, updated, time.Unix(3, 0))
 	updated = updateKey(t, updated, tea.KeyMsg{Type: tea.KeyEsc})
 	updated = updateFrame(t, updated, time.Unix(3, int64(100*time.Millisecond)))
 
-	resumedDelta := startRow - float64(updated.bullets[0].row)
-	c.Assert(resumedDelta > 0, qt.IsTrue)
-	c.Assert(resumedDelta < bulletDeltaAfter(t, 200*time.Millisecond), qt.IsTrue)
+	c.Assert(updated.frameBucket, qt.Equals, startBucket+2)
 }
 
 func TestModelQuitReturnsCommand(t *testing.T) {
 	c := qt.New(t)
-	model := NewModel(context.Background(), Target{Database: "pgload", Branch: "main"}, FixtureSnapshots())
+	client := &arcadeClientStub{lists: FixtureSnapshots()}
+	model := NewModel(context.Background(), client, live.SortByTransactionStart, Target{Database: "pgload", Branch: "main"}, time.Second)
 
 	_, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
 
@@ -210,8 +930,6 @@ func TestViewFitsNarrowTerminalWidth(t *testing.T) {
 	}
 	c.Assert(view, qt.Contains, "DB-SPECIALIST")
 	c.Assert(view, qt.Contains, "READ-ONLY")
-	c.Assert(view, qt.Contains, "SCORE 000000")
-	c.Assert(view, qt.Contains, "SPACE")
 	c.Assert(view, qt.Contains, "ESC/Q")
 }
 
@@ -220,6 +938,7 @@ func TestViewUsesANSIStyleAndStrippedOutputStaysMeaningful(t *testing.T) {
 	forceUnicodeForTest(t)
 	defer setANSI256ForTest()()
 	updated := newTestModelWithTarget(t, Target{Database: "db-specialist", Branch: "main"}, 80, 24)
+	updated = updateKey(t, updated, tea.KeyMsg{Type: tea.KeyEnter})
 	updated = updateKey(t, updated, tea.KeyMsg{Type: tea.KeySpace})
 	glyphs := defaultGlyphSet()
 
@@ -230,9 +949,9 @@ func TestViewUsesANSIStyleAndStrippedOutputStaysMeaningful(t *testing.T) {
 	c.Assert(stripped, qt.Contains, "DB-SPECIALIST")
 	c.Assert(stripped, qt.Contains, "MAIN")
 	c.Assert(stripped, qt.Contains, "READ-ONLY")
-	c.Assert(stripped, qt.Contains, "SCORE 000000")
+	c.Assert(stripped, qt.Not(qt.Contains), "SCORE")
+	c.Assert(stripped, qt.Not(qt.Contains), "FIRE")
 	c.Assert(stripped, qt.Contains, glyphs.Player)
-	c.Assert(stripped, qt.Contains, glyphs.EnemyBasic)
 	c.Assert(stripped, qt.Contains, glyphs.Bullet)
 }
 
@@ -273,6 +992,30 @@ func TestStyledViewDoesNotOverflowTerminalWidth(t *testing.T) {
 	}
 }
 
+func TestQueryBlastMarqueeFitsStyledAndStrippedWidths(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	defer setANSI256ForTest()()
+
+	for _, width := range []int{72, 140} {
+		model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+		model = resizeModel(t, model, width, 42)
+
+		styled := model.View()
+		stripped := stripANSI(styled)
+
+		for _, line := range strings.Split(styled, "\n") {
+			c.Assert(ansi.StringWidth(line) <= width, qt.IsTrue, qt.Commentf("styled width=%d line=%q", width, line))
+		}
+		for _, line := range strings.Split(stripped, "\n") {
+			c.Assert(ansi.StringWidth(line) <= width, qt.IsTrue, qt.Commentf("stripped width=%d line=%q", width, line))
+		}
+		for _, row := range queryBlastMarqueeSubstrings() {
+			c.Assert(stripped, qt.Contains, row, qt.Commentf("width=%d missing row %q", width, row))
+		}
+	}
+}
+
 func TestASCIIRendererUsesFallbackGlyphs(t *testing.T) {
 	c := qt.New(t)
 	updated := newTestModel(t, 40, 16)
@@ -281,7 +1024,6 @@ func TestASCIIRendererUsesFallbackGlyphs(t *testing.T) {
 	view := stripANSI(newRenderer(rendererOptions{ASCII: true}).render(updated))
 
 	c.Assert(view, qt.Contains, "A")
-	c.Assert(view, qt.Contains, "W")
 	c.Assert(view, qt.Contains, "|")
 	c.Assert(view, qt.Contains, ".")
 	c.Assert(view, qt.Not(qt.Contains), "▲")
@@ -317,12 +1059,10 @@ func TestStarfieldStaysSparseOnLargeBoard(t *testing.T) {
 	boardCells := (updated.boardWidth() - 2) * (updated.boardHeight() - 2)
 	c.Assert(dimStars+brightStars < boardCells*3/100, qt.IsTrue, qt.Commentf("stars=%d cells=%d", dimStars+brightStars, boardCells))
 	c.Assert(dimStars > brightStars, qt.IsTrue, qt.Commentf("dim=%d bright=%d", dimStars, brightStars))
-	c.Assert(brightStars > 0, qt.IsTrue, qt.Commentf("bright stars=%d", brightStars))
-	c.Assert(strings.Count(view, glyphs.EnemyBasic), qt.Equals, len(updated.enemies))
 	c.Assert(strings.Count(view, glyphs.Player), qt.Equals, 1)
 }
 
-func TestStarfieldAvoidsInitialFormationAndPlayerLane(t *testing.T) {
+func TestStarfieldAvoidsPlayerLane(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	rendered := newTestModelWithTarget(t, Target{Database: "db-specialist", Branch: "main"}, 100, 28)
@@ -330,15 +1070,6 @@ func TestStarfieldAvoidsInitialFormationAndPlayerLane(t *testing.T) {
 
 	lines := strings.Split(stripANSI(rendered.View()), "\n")
 	boardTop := rendered.headerLineCount()
-	for _, enemy := range rendered.enemies {
-		for row := enemy.row - 1; row <= enemy.row+1; row++ {
-			for col := enemy.col - 2; col <= enemy.col+2; col++ {
-				cell := string([]rune(lines[boardTop+row])[col])
-				c.Assert(cell, qt.Not(qt.Equals), glyphs.StarDim, qt.Commentf("row=%d col=%d", row, col))
-				c.Assert(cell, qt.Not(qt.Equals), glyphs.StarBright, qt.Commentf("row=%d col=%d", row, col))
-			}
-		}
-	}
 	for row := rendered.playerRow() - 2; row <= rendered.playerRow(); row++ {
 		for col := rendered.playerCol - 2; col <= rendered.playerCol+2; col++ {
 			cell := string([]rune(lines[boardTop+row])[col])
@@ -374,8 +1105,27 @@ func newTestModel(t *testing.T, width, height int) Model {
 
 func newTestModelWithTarget(t *testing.T, target Target, width, height int) Model {
 	t.Helper()
-	model := NewModel(context.Background(), target, FixtureSnapshots())
+	lists := FixtureSnapshots()
+	client := &arcadeClientStub{lists: lists}
+	model := NewModel(context.Background(), client, live.SortByTransactionStart, target, time.Second)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+	model.now = func() time.Time {
+		return lists[0].CapturedAt.Add(5 * time.Second)
+	}
 	return resizeModel(t, model, width, height)
+}
+
+func newModelWithSnapshot(t *testing.T, list live.ConnectionList) Model {
+	t.Helper()
+	client := &arcadeClientStub{lists: []live.ConnectionList{list}}
+	model := newLiveTestModel(t, client, list.Sort)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+	model.now = func() time.Time {
+		return list.CapturedAt.Add(5 * time.Second)
+	}
+	return resizeModel(t, model, 80, 24)
 }
 
 func resizeModel(t *testing.T, model Model, width, height int) Model {
@@ -396,16 +1146,6 @@ func updateFrame(t *testing.T, model Model, at time.Time) Model {
 	return updated.(Model)
 }
 
-func bulletDeltaAfter(t *testing.T, elapsed time.Duration) float64 {
-	t.Helper()
-	model := newTestModel(t, 40, 16)
-	fired := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
-	startRow := fired.bullets[0].row
-	updated := updateFrame(t, fired, time.Unix(1, 0))
-	updated = updateFrame(t, updated, time.Unix(1, int64(elapsed)))
-	return startRow - updated.bullets[0].row
-}
-
 func forceUnicodeForTest(t *testing.T) {
 	t.Helper()
 	t.Setenv("TERM", "xterm-256color")
@@ -423,4 +1163,100 @@ func setANSI256ForTest() func() {
 		lipgloss.SetColorProfile(prevProfile)
 		lipgloss.SetHasDarkBackground(prevBackground)
 	}
+}
+
+type arcadeClientStub struct {
+	lists []live.ConnectionList
+	errs  []error
+	calls []live.SortMode
+}
+
+func (s *arcadeClientStub) List(ctx context.Context, sort live.SortMode) (live.ConnectionList, error) {
+	s.calls = append(s.calls, sort)
+	if len(s.errs) > 0 {
+		err := s.errs[0]
+		s.errs = s.errs[1:]
+		if err != nil {
+			return live.ConnectionList{}, err
+		}
+	}
+	if len(s.lists) == 0 {
+		return live.ConnectionList{}, errors.New("unexpected arcade list call")
+	}
+	list := s.lists[0]
+	s.lists = s.lists[1:]
+	return list, nil
+}
+
+func newLiveTestModel(t *testing.T, client *arcadeClientStub, sort live.SortMode) Model {
+	t.Helper()
+	return NewModel(context.Background(), client, sort, Target{Database: "pgload", Branch: "main"}, time.Millisecond)
+}
+
+func runFetchCommand(t *testing.T, cmd tea.Cmd) snapshotMsg {
+	t.Helper()
+	msg, ok := runFetchCommandMsg(t, cmd)
+	if !ok {
+		t.Fatal("fetch command did not return snapshotMsg")
+	}
+	return msg
+}
+
+func runFetchCommandOK(t *testing.T, cmd tea.Cmd) bool {
+	t.Helper()
+	_, ok := runFetchCommandMsg(t, cmd)
+	return ok
+}
+
+func runFetchCommandMsg(t *testing.T, cmd tea.Cmd) (snapshotMsg, bool) {
+	t.Helper()
+	cmds := []tea.Cmd{cmd}
+	for len(cmds) > 0 {
+		next := cmds[0]
+		cmds = cmds[1:]
+		msg, ok := commandMsg(t, next)
+		if !ok {
+			continue
+		}
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			cmds = append(cmds, batch...)
+			continue
+		}
+		if snapshot, ok := msg.(snapshotMsg); ok {
+			return snapshot, true
+		}
+	}
+	return snapshotMsg{}, false
+}
+
+func commandMsg(t *testing.T, cmd tea.Cmd) (tea.Msg, bool) {
+	t.Helper()
+	if cmd == nil {
+		return nil, false
+	}
+	result := make(chan tea.Msg, 1)
+	go func() {
+		result <- cmd()
+	}()
+	select {
+	case msg := <-result:
+		return msg, true
+	case <-time.After(100 * time.Millisecond):
+		return nil, false
+	}
+}
+
+func connectionSnapshot(pid int, sort live.SortMode) live.ConnectionList {
+	return live.NewConnectionList(time.Unix(int64(pid), 0), []live.Connection{{
+		PID:       pid,
+		Instance:  "primary",
+		State:     "active",
+		QueryText: "select 1",
+	}}, sort)
+}
+
+func degradedSnapshot(pid int, sort live.SortMode) live.ConnectionList {
+	list := connectionSnapshot(pid, sort)
+	list.Instances = []live.InstanceMeta{{ID: "primary", Role: "primary", Error: "timeout"}}
+	return list
 }

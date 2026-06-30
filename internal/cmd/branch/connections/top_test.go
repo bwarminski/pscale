@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	qt "github.com/frankban/quicktest"
 	"github.com/planetscale/cli/internal/cmdutil"
 	"github.com/planetscale/cli/internal/config"
@@ -323,27 +325,98 @@ func TestTopCmdInteractivePewPewAcceptsRefreshInterval(t *testing.T) {
 	c.Assert(isArcadeModel(capturedModel), qt.IsTrue)
 }
 
-func TestTopCmdInteractivePewPewLaunchesWithoutPreflight(t *testing.T) {
+func TestTopCmdInteractivePewPewUsesLiveSourceOnInit(t *testing.T) {
 	c := qt.New(t)
 	restoreTTY := setPrinterTTY(t, true)
 	defer restoreTTY()
-	var capturedModel tea.Model
+
+	var view string
 	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
-		capturedModel = model
+		updated, _ := model.Update(tea.WindowSizeMsg{Width: 200, Height: 24})
+		view = runModelCommandUntil(t, updated, updated.Init(), func(model tea.Model) bool {
+			return strings.Contains(stripANSITopTest(model.View()), "CONNECTIONS 001")
+		}).View()
 		return nil
 	})
 	defer restoreProgram()
+	var requests []string
 	server := liveConnectionsServerForTop(t, func(w http.ResponseWriter, r *http.Request) {
-		t.Fatalf("unexpected connections request: %s", r.URL.String())
+		requests = append(requests, r.URL.RawQuery)
+		if r.URL.Path != "/v1/organizations/acme/databases/pgload/branches/main/connections" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		_, _ = io.WriteString(w, sampleTopResponse())
 	})
-	cmd := topCmdForServerAndEngine(server.URL, ps.DatabaseEngineMySQL, &bytes.Buffer{})
-	cmd.SetArgs([]string{"shop", "main", "--pewpew"})
+	cmd := topCmdForServerAndEngine(server.URL, ps.DatabaseEnginePostgres, &bytes.Buffer{})
+	cmd.SetArgs([]string{"pgload", "main", "--pewpew", "--interval", "1ms"})
 
 	err := cmd.Execute()
 
 	c.Assert(err, qt.IsNil)
-	c.Assert(capturedModel, qt.Not(qt.IsNil))
-	c.Assert(isArcadeModel(capturedModel), qt.IsTrue)
+	c.Assert(requests, qt.HasLen, 1)
+	c.Assert(stripANSITopTest(view), qt.Contains, "CONNECTIONS 001")
+}
+
+func TestTopCmdInteractivePewPewResolvesVitessTarget(t *testing.T) {
+	c := qt.New(t)
+	restoreTTY := setPrinterTTY(t, true)
+	defer restoreTTY()
+
+	var requests []string
+	server := liveConnectionsServerForTop(t, func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.RawQuery)
+		keyspace := r.URL.Query().Get("keyspace")
+		switch {
+		case keyspace == "":
+			writeVitessMultipleKeyspacesResponse(w)
+		case r.URL.Query().Get("shard") == "":
+			if keyspace != "commerce" {
+				t.Errorf("keyspace = %q", keyspace)
+			}
+			writeVitessShardedKeyspaceResponse(w)
+		default:
+			if keyspace != "commerce" {
+				t.Errorf("keyspace = %q", keyspace)
+			}
+			if shard := r.URL.Query().Get("shard"); shard != "-80" {
+				t.Errorf("shard = %q", shard)
+			}
+			_, _ = io.WriteString(w, sampleVitessTopResponse())
+		}
+	})
+	restorePrompt := setSelectTargetForTest(t, func(message string, options []string) (string, error) {
+		switch message {
+		case "Select a keyspace for connections top:":
+			return "commerce", nil
+		case "Select a shard for connections top:":
+			return "-80", nil
+		default:
+			t.Fatalf("unexpected prompt %q", message)
+			return "", nil
+		}
+	})
+	defer restorePrompt()
+
+	var view string
+	restoreProgram := setRunTeaProgram(t, func(model tea.Model, options ...tea.ProgramOption) error {
+		updated, _ := model.Update(tea.WindowSizeMsg{Width: 200, Height: 24})
+		view = runModelCommandUntil(t, updated, updated.Init(), func(model tea.Model) bool {
+			return strings.Contains(stripANSITopTest(model.View()), "CONNECTIONS 001")
+		}).View()
+		return nil
+	})
+	defer restoreProgram()
+
+	cmd := topCmdForServerAndEngine(server.URL, ps.DatabaseEngineMySQL, &bytes.Buffer{})
+	cmd.SetArgs([]string{"shop", "main", "--pewpew", "--interval", "1ms"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(requests, qt.HasLen, 4)
+	c.Assert(requests[3], qt.Contains, "keyspace=commerce")
+	c.Assert(requests[3], qt.Contains, "shard=-80")
+	c.Assert(stripANSITopTest(view), qt.Contains, "CONNECTIONS 001")
 }
 
 func TestTopCmdInteractiveWithoutPewPewKeepsConnectionsTUI(t *testing.T) {
@@ -770,6 +843,14 @@ func TestTopCmdInteractiveCaptureStartsEnabled(t *testing.T) {
 	c.Assert(records[0]["type"], qt.Equals, "capture_start")
 }
 
+func TestFetchInitialTopModelScansBatchChildren(t *testing.T) {
+	c := qt.New(t)
+
+	updated := fetchInitialTopModel(t, batchOrderTestModel{})
+
+	c.Assert(updated.(batchOrderTestModel).fetched, qt.IsTrue)
+}
+
 func TestTopCmdInteractiveToggleCaptureCreatesDefaultFile(t *testing.T) {
 	c := qt.New(t)
 	restoreTTY := setPrinterTTY(t, true)
@@ -917,19 +998,116 @@ func writeVitessShardedKeyspaceResponse(w http.ResponseWriter) {
 func fetchInitialTopModel(t *testing.T, model tea.Model) tea.Model {
 	t.Helper()
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 200, Height: 24})
-	cmd := updated.Init()
-	if cmd == nil {
-		return updated
-	}
-	msg := cmd()
-	if batch, ok := msg.(tea.BatchMsg); ok {
-		if len(batch) == 0 {
-			return updated
+	return runImmediateCommands(t, updated, updated.Init())
+}
+
+func runImmediateCommands(t *testing.T, model tea.Model, cmd tea.Cmd) tea.Model {
+	t.Helper()
+	cmds := []tea.Cmd{cmd}
+	for steps := 0; len(cmds) > 0 && steps < 20; steps++ {
+		next := cmds[0]
+		cmds = cmds[1:]
+		msg, ok := commandMsg(t, next)
+		if !ok {
+			continue
 		}
-		msg = batch[0]()
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			cmds = append(cmds, batch...)
+			continue
+		}
+		var updateCmd tea.Cmd
+		model, updateCmd = model.Update(msg)
+		if updateCmd != nil {
+			cmds = append(cmds, updateCmd)
+		}
 	}
-	updated, _ = updated.Update(msg)
-	return updated
+	return model
+}
+
+func runModelCommandUntil(t *testing.T, model tea.Model, cmd tea.Cmd, done func(tea.Model) bool) tea.Model {
+	t.Helper()
+	cmds := []tea.Cmd{cmd}
+	for steps := 0; len(cmds) > 0 && steps < 20; steps++ {
+		next := cmds[0]
+		cmds = cmds[1:]
+		msg, ok := commandMsg(t, next)
+		if !ok {
+			continue
+		}
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			cmds = append(cmds, batch...)
+			continue
+		}
+		var updateCmd tea.Cmd
+		model, updateCmd = model.Update(msg)
+		if done(model) {
+			return model
+		}
+		if updateCmd != nil {
+			msg, ok := commandMsg(t, updateCmd)
+			if ok {
+				if batch, ok := msg.(tea.BatchMsg); ok {
+					cmds = append(cmds, batch...)
+				}
+			}
+		}
+	}
+	t.Fatal("model command did not reach expected state")
+	return model
+}
+
+func commandMsg(t *testing.T, cmd tea.Cmd) (tea.Msg, bool) {
+	t.Helper()
+	if cmd == nil {
+		return nil, false
+	}
+	result := make(chan tea.Msg, 1)
+	go func() {
+		result <- cmd()
+	}()
+	select {
+	case msg := <-result:
+		return msg, true
+	case <-time.After(100 * time.Millisecond):
+		return nil, false
+	}
+}
+
+func stripANSITopTest(s string) string {
+	return strings.NewReplacer(
+		"\x1b[0m", "",
+		"\x1b[1m", "",
+		"\x1b[2m", "",
+	).Replace(ansi.Strip(s))
+}
+
+type batchOrderTestModel struct {
+	fetched bool
+}
+
+type batchOrderIgnoredMsg struct{}
+
+type batchOrderFetchedMsg struct{}
+
+func (m batchOrderTestModel) Init() tea.Cmd {
+	return tea.Batch(
+		func() tea.Msg { return batchOrderIgnoredMsg{} },
+		func() tea.Msg { return batchOrderFetchedMsg{} },
+	)
+}
+
+func (m batchOrderTestModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg.(type) {
+	case tea.WindowSizeMsg:
+		return m, nil
+	case batchOrderFetchedMsg:
+		m.fetched = true
+	}
+	return m, nil
+}
+
+func (m batchOrderTestModel) View() string {
+	return ""
 }
 
 func setSelectTargetForTest(t *testing.T, fn func(string, []string) (string, error)) func() {
