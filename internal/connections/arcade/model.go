@@ -112,6 +112,10 @@ type Model struct {
 	playerCol         int
 	bullets           []bullet
 	enemies           []enemy
+	combatEnemies     []combatEnemy
+	scenarioEnemies   []scenarioEnemy
+	effects           []combatEffect
+	suppressedEnemies map[string]suppressedEnemy
 	titleVisible      bool
 	paused            bool
 	score             int
@@ -126,18 +130,19 @@ func NewModel(ctx context.Context, client ConnectionsClient, sort live.SortMode,
 	width := defaultWidth
 	height := defaultHeight
 	m := Model{
-		ctx:             ctx,
-		client:          client,
-		sort:            sort,
-		target:          target,
-		refreshInterval: refreshInterval,
-		now:             time.Now,
-		loadingSnapshot: client != nil,
-		frameInterval:   frameIntervalForWidth(width),
-		width:           width,
-		height:          height,
-		playerCol:       width / 2,
-		titleVisible:    true,
+		ctx:               ctx,
+		client:            client,
+		sort:              sort,
+		target:            target,
+		refreshInterval:   refreshInterval,
+		now:               time.Now,
+		loadingSnapshot:   client != nil,
+		frameInterval:     frameIntervalForWidth(width),
+		width:             width,
+		height:            height,
+		playerCol:         width / 2,
+		suppressedEnemies: map[string]suppressedEnemy{},
+		titleVisible:      true,
 	}
 	m.resetCruiseStars()
 	return m
@@ -167,8 +172,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = maxInt(msg.Width, minBoardWidth)
 		m.height = maxInt(msg.Height, 4)
 		m.frameInterval = frameIntervalForWidth(m.width)
-		m.playerCol = clampInt(m.playerCol, 1, m.boardWidth()-2)
+		m.playerCol = clampInt(m.playerCol, 1, m.playerMaxCol())
 		m.resetCruiseStars()
+		m.syncCombatProjection()
 		return m, nil
 	case snapshotTickMsg:
 		if m.client == nil {
@@ -191,6 +197,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.consecutiveErrors++
 			m.lastSnapshotError = "one or more instances unreachable"
 			if m.hasSnapshot {
+				m.syncCombatProjection()
 				return m, nil
 			}
 		} else {
@@ -199,6 +206,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.lastSnapshot = msg.list
 		m.hasSnapshot = true
+		m.syncCombatProjection()
 		if !listIsQuiet(msg.list) {
 			m.clearQuietMessage()
 		}
@@ -213,7 +221,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.advanceStars(elapsed)
 		m.advanceQuietMessage(elapsed)
 		m.frameBucket++
-		m.advanceBullets(elapsed)
+		m.advanceCombat(elapsed)
 		return m, m.frameTick()
 	case durationDoneMsg:
 		return m, tea.Quit
@@ -228,6 +236,22 @@ func (m Model) WithDuration(duration time.Duration) Model {
 
 func (m Model) View() string {
 	return newRenderer(rendererOptions{ASCII: useASCIIFallback()}).render(m)
+}
+
+func (m Model) playerSprite() spriteSpec {
+	return playerSpriteFor(spriteTierForBoard(m.boardWidth(), m.boardHeight()))
+}
+
+func (m Model) playerMaxCol() int {
+	return maxInt(1, m.boardWidth()-1-m.playerSprite().Width)
+}
+
+func (m Model) playerBullet() bullet {
+	spec := m.playerSprite()
+	return bullet{
+		row: float64(m.playerRow() + spec.Muzzle.Row - 1),
+		col: m.playerCol + spec.Muzzle.Col,
+	}
 }
 
 func (m Model) playerColumn() int {
@@ -252,6 +276,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "enter":
 			m.titleVisible = false
+			m.syncCombatProjection()
 			return m, nil
 		case "p", "P", "esc":
 			m.paused = !m.paused
@@ -264,11 +289,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "q", "Q", "ctrl+c":
 		return m, tea.Quit
 	case "left", "h", "a", "A":
-		m.playerCol = clampInt(m.playerCol-1, 1, m.boardWidth()-2)
+		m.playerCol = clampInt(m.playerCol-1, 1, m.playerMaxCol())
 	case "right", "l", "d", "D":
-		m.playerCol = clampInt(m.playerCol+1, 1, m.boardWidth()-2)
+		m.playerCol = clampInt(m.playerCol+1, 1, m.playerMaxCol())
 	case " ":
-		m.bullets = append(m.bullets, bullet{row: float64(m.playerRow() - 1), col: m.playerCol})
+		m.bullets = append(m.bullets, m.playerBullet())
 		return m, nil
 	case "enter":
 		return m, nil
@@ -382,6 +407,112 @@ func (m *Model) advanceBullets(elapsed time.Duration) {
 		}
 	}
 	m.bullets = kept
+}
+
+func (m *Model) syncCombatProjection() {
+	if m.titleVisible {
+		m.combatEnemies = nil
+		return
+	}
+	tier := spriteTierForBoard(m.boardWidth(), m.boardHeight())
+	projected := make([]projectedEnemy, 0, len(m.scenarioEnemies)+len(m.lastSnapshot.Connections))
+	if m.hasSnapshot && m.cruiseStatus() == cruiseActivity {
+		projected = append(projected, projectCombatEntities(m.lastSnapshot)...)
+	}
+	for _, scenario := range m.scenarioEnemies {
+		projected = append(projected, projectedEnemy{
+			ID:       scenario.ID,
+			Class:    scenario.Class,
+			ColorKey: scenario.ID,
+		})
+	}
+	enemies := make([]combatEnemy, 0, len(projected))
+	for i, entity := range projected {
+		if suppressed, ok := m.suppressedEnemies[entity.ID]; ok && suppressed.Remaining > 0 {
+			continue
+		}
+		spec := enemySpriteFor(entity.Class, tier)
+		columns := maxInt((m.boardWidth()-8)/maxInt(spec.Width+2, 1), 1)
+		col := 4 + (i%columns)*(spec.Width+2)
+		row := 4 + (i/columns)*(spec.Height+1)
+		if row+spec.Height >= m.playerRow()-2 {
+			break
+		}
+		enemies = append(enemies, combatEnemy{
+			ID:       entity.ID,
+			Class:    entity.Class,
+			ColorKey: entity.ColorKey,
+			Row:      row,
+			Col:      col,
+			Hitbox:   spec.Hitbox,
+		})
+	}
+	m.combatEnemies = enemies
+}
+
+func (m *Model) advanceCombat(elapsed time.Duration) {
+	if elapsed <= 0 {
+		return
+	}
+	m.resolveBulletHits()
+	m.advanceBullets(elapsed)
+	m.resolveBulletHits()
+	m.advanceEffects(elapsed)
+	m.advanceSuppression(elapsed)
+}
+
+func (m *Model) resolveBulletHits() {
+	keptBullets := m.bullets[:0]
+	hitEnemies := map[string]struct{}{}
+	for _, b := range m.bullets {
+		hit := false
+		for _, enemy := range m.combatEnemies {
+			if !bulletHitsEnemy(b, enemy) {
+				continue
+			}
+			hit = true
+			if _, alreadyHit := hitEnemies[enemy.ID]; alreadyHit {
+				break
+			}
+			hitEnemies[enemy.ID] = struct{}{}
+			m.score += hitScore
+			m.effects = append(m.effects, combatEffect{Row: enemy.Row, Col: enemy.Col, Remaining: effectDuration})
+			m.suppressedEnemies[enemy.ID] = suppressedEnemy{Remaining: enemySuppressionDuration}
+			break
+		}
+		if !hit {
+			keptBullets = append(keptBullets, b)
+		}
+	}
+	m.bullets = keptBullets
+	m.syncCombatProjection()
+}
+
+func (m *Model) advanceEffects(elapsed time.Duration) {
+	kept := m.effects[:0]
+	for _, effect := range m.effects {
+		effect.Remaining -= elapsed
+		if effect.Remaining > 0 {
+			kept = append(kept, effect)
+		}
+	}
+	m.effects = kept
+}
+
+func (m *Model) advanceSuppression(elapsed time.Duration) {
+	reappeared := false
+	for id, suppressed := range m.suppressedEnemies {
+		suppressed.Remaining -= elapsed
+		if suppressed.Remaining <= 0 {
+			delete(m.suppressedEnemies, id)
+			reappeared = true
+			continue
+		}
+		m.suppressedEnemies[id] = suppressed
+	}
+	if reappeared {
+		m.syncCombatProjection()
+	}
 }
 
 func (m *Model) advanceStars(elapsed time.Duration) {

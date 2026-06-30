@@ -149,6 +149,30 @@ func TestModelDegradedRefreshKeepsLastGoodSnapshot(t *testing.T) {
 	c.Assert(model.lastSnapshotError, qt.Not(qt.Equals), "")
 }
 
+func TestModelDegradedRefreshKeepsLastGoodCombatProjection(t *testing.T) {
+	c := qt.New(t)
+	client := &arcadeClientStub{lists: []live.ConnectionList{
+		connectionSnapshot(10, live.SortByDuration),
+		degradedSnapshot(20, live.SortByDuration),
+	}}
+	model := newLiveTestModel(t, client, live.SortByDuration)
+	updated, _ := model.Update(runFetchCommand(t, model.Init()))
+	model = updated.(Model)
+	model.titleVisible = false
+	model.syncCombatProjection()
+	c.Assert(model.combatEnemies, qt.HasLen, 1)
+
+	model.combatEnemies = nil
+
+	updated, cmd := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
+	updated, _ = model.Update(runFetchCommand(t, cmd))
+	model = updated.(Model)
+
+	c.Assert(model.lastSnapshot.Connections[0].PID, qt.Equals, 10)
+	c.Assert(model.combatEnemies, qt.HasLen, 1)
+}
+
 func TestModelInitialDegradedSnapshotCanRender(t *testing.T) {
 	c := qt.New(t)
 	client := &arcadeClientStub{lists: []live.ConnectionList{
@@ -296,6 +320,80 @@ func TestProjectCombatEntitiesIgnoresQuietRows(t *testing.T) {
 	}, live.SortByDuration)
 
 	c.Assert(projectCombatEntities(list), qt.HasLen, 0)
+}
+
+func TestCombatHitScoresExplodesAndSuppressesEnemy(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select pg_sleep(10)"},
+	}, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	model.syncCombatProjection()
+	c.Assert(model.combatEnemies, qt.HasLen, 1)
+	enemy := model.combatEnemies[0]
+	model.bullets = []bullet{{row: float64(enemy.Row + enemy.Hitbox.Row), col: enemy.Col + enemy.Hitbox.Col}}
+
+	model.advanceCombat(50 * time.Millisecond)
+
+	c.Assert(model.score, qt.Equals, 100)
+	c.Assert(model.bullets, qt.HasLen, 0)
+	c.Assert(model.effects, qt.HasLen, 1)
+	c.Assert(model.suppressedEnemies[enemy.ID].Remaining > 0, qt.IsTrue)
+}
+
+func TestCombatHitScoresEnemyOncePerResolvePass(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select pg_sleep(10)"},
+	}, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	model.syncCombatProjection()
+	c.Assert(model.combatEnemies, qt.HasLen, 1)
+	enemy := model.combatEnemies[0]
+	hit := bullet{row: float64(enemy.Row + enemy.Hitbox.Row), col: enemy.Col + enemy.Hitbox.Col}
+	model.bullets = []bullet{hit, hit}
+
+	model.advanceCombat(50 * time.Millisecond)
+
+	c.Assert(model.score, qt.Equals, hitScore)
+	c.Assert(model.effects, qt.HasLen, 1)
+	c.Assert(model.bullets, qt.HasLen, 0)
+}
+
+func TestCombatHitResolvesBeforeBulletMovement(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select pg_sleep(10)"},
+	}, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	model.syncCombatProjection()
+	enemy := model.combatEnemies[0]
+	model.bullets = []bullet{{row: float64(enemy.Row + enemy.Hitbox.Row), col: enemy.Col + enemy.Hitbox.Col}}
+
+	model.advanceCombat(250 * time.Millisecond)
+
+	c.Assert(model.score, qt.Equals, hitScore)
+	c.Assert(model.bullets, qt.HasLen, 0)
+}
+
+func TestSuppressedLiveEnemyReappearsAfterTTL(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select pg_sleep(10)"},
+	}, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	model.syncCombatProjection()
+	enemy := model.combatEnemies[0]
+	model.suppressedEnemies = map[string]suppressedEnemy{enemy.ID: {Remaining: enemySuppressionDuration}}
+
+	model.advanceCombat(enemySuppressionDuration + time.Millisecond)
+	model.syncCombatProjection()
+
+	c.Assert(model.combatEnemies, qt.HasLen, 1)
 }
 
 func TestActiveSnapshotShowsActivityDetectedBeforeWaveSystem(t *testing.T) {
@@ -564,6 +662,34 @@ func TestCruiseHUDOmitsCombatLabelsAndSpaceCreatesLocalBullets(t *testing.T) {
 	c.Assert(space.score, qt.Equals, 0)
 	c.Assert(space.enemies, qt.HasLen, 0)
 	c.Assert(enter.bulletCount(), qt.Equals, 0)
+}
+
+func TestPlayerBulletStartsAtSpriteMuzzle(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	spec := playerSpriteFor(spriteTierForBoard(model.boardWidth(), model.boardHeight()))
+
+	model = updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
+
+	c.Assert(model.bullets, qt.HasLen, 1)
+	c.Assert(model.bullets[0].row, qt.Equals, float64(model.playerRow()+spec.Muzzle.Row-1))
+	c.Assert(model.bullets[0].col, qt.Equals, model.playerCol+spec.Muzzle.Col)
+}
+
+func TestPlayerMovementClampsWholeSpriteInsideBoard(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	spec := playerSpriteFor(spriteTierForBoard(model.boardWidth(), model.boardHeight()))
+
+	for i := 0; i < 200; i++ {
+		model = updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	}
+
+	c.Assert(model.playerCol+spec.Width, qt.Equals, model.boardWidth()-1)
 }
 
 func TestCruiseStarfieldMovesAcrossFrames(t *testing.T) {
