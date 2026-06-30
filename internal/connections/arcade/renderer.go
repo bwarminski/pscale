@@ -78,6 +78,37 @@ type titleRow struct {
 	style     lipgloss.Style
 }
 
+type point struct {
+	row int
+	col int
+}
+
+type titleLayout struct {
+	visible      bool
+	top          int
+	rows         []titleRow
+	clearStart   int
+	clearEnd     int
+	lastTitleRow int
+}
+
+type messageLayout struct {
+	visible bool
+	row     int
+	start   int
+	runes   []rune
+}
+
+type renderContext struct {
+	width   int
+	height  int
+	title   titleLayout
+	message messageLayout
+	enemies map[point]struct{}
+	bullets map[point]struct{}
+	stars   map[point]starKind
+}
+
 const (
 	marqueeTitleMaxOffset     = 16
 	marqueeTitlePlayerGapRows = 1
@@ -238,13 +269,14 @@ func connectionHUDText(m Model, wide bool) string {
 func (r renderer) boardLines(m Model) []string {
 	width := m.boardWidth()
 	height := m.boardHeight()
+	ctx := r.newRenderContext(m, width, height)
 	lines := make([]string, 0, height)
 	lines = append(lines, r.frameLine(r.glyphs.FrameTopLeft, r.glyphs.FrameTopRight, width))
 	for row := 1; row < height-1; row++ {
 		var line strings.Builder
 		line.WriteString(r.styles.Frame.Render(r.glyphs.FrameVertical))
 		for col := 1; col < width-1; col++ {
-			line.WriteString(r.cell(m, row, col, width, height))
+			line.WriteString(r.cell(m, ctx, row, col))
 		}
 		line.WriteString(r.styles.Frame.Render(r.glyphs.FrameVertical))
 		lines = append(lines, fitStyledLine(line.String(), width))
@@ -262,27 +294,53 @@ func (r renderer) frameLine(left, right string, width int) string {
 	return r.styles.Frame.Render(left + strings.Repeat(r.glyphs.FrameHorizontal, width-2) + right)
 }
 
-func (r renderer) cell(m Model, row, col, width, height int) string {
-	if titleCell, ok := r.titleCell(m, row, col, width, height); ok {
-		return titleCell
-	}
-	if messageCell, ok := r.quietMessageCell(m, row, col, width, height); ok {
-		return messageCell
-	}
-	if inBounds(row, col, width, height) && row == m.playerRow() && col == m.playerCol {
-		return r.styles.Player.Render(r.glyphs.Player)
+func (r renderer) newRenderContext(m Model, width, height int) renderContext {
+	ctx := renderContext{
+		width:   width,
+		height:  height,
+		title:   r.newTitleLayout(m, width, height),
+		message: r.newMessageLayout(m, width, height),
+		enemies: make(map[point]struct{}, len(m.enemies)),
+		bullets: make(map[point]struct{}, len(m.bullets)),
+		stars:   make(map[point]starKind, len(m.cruiseStars)),
 	}
 	for _, enemy := range m.enemies {
-		if row == enemy.row && col == enemy.col {
-			return r.styles.Enemy.Render(r.glyphs.EnemyBasic)
-		}
+		ctx.enemies[point{row: enemy.row, col: enemy.col}] = struct{}{}
 	}
 	for _, bullet := range m.bullets {
-		if int(bullet.row) == row && bullet.col == col {
-			return r.styles.Bullet.Render(r.glyphs.Bullet)
-		}
+		ctx.bullets[point{row: int(bullet.row), col: bullet.col}] = struct{}{}
 	}
-	star := r.star(m, row, col, width, height)
+	for _, star := range m.cruiseStars {
+		if !star.visible {
+			continue
+		}
+		kind := dimStar
+		if star.bright {
+			kind = brightStar
+		}
+		ctx.stars[point{row: int(star.row), col: star.col}] = kind
+	}
+	return ctx
+}
+
+func (r renderer) cell(m Model, ctx renderContext, row, col int) string {
+	if titleCell, ok := r.titleCell(ctx, row, col); ok {
+		return titleCell
+	}
+	if messageCell, ok := r.quietMessageCell(ctx, row, col); ok {
+		return messageCell
+	}
+	if inBounds(row, col, ctx.width, ctx.height) && row == m.playerRow() && col == m.playerCol {
+		return r.styles.Player.Render(r.glyphs.Player)
+	}
+	p := point{row: row, col: col}
+	if _, ok := ctx.enemies[p]; ok {
+		return r.styles.Enemy.Render(r.glyphs.EnemyBasic)
+	}
+	if _, ok := ctx.bullets[p]; ok {
+		return r.styles.Bullet.Render(r.glyphs.Bullet)
+	}
+	star := ctx.star(m, p)
 	switch star {
 	case brightStar:
 		return r.styles.StarHot.Render(r.glyphs.StarBright)
@@ -293,17 +351,39 @@ func (r renderer) cell(m Model, row, col, width, height int) string {
 	}
 }
 
-func (r renderer) titleCell(m Model, row, col, width, height int) (string, bool) {
+func (r renderer) newTitleLayout(m Model, width, height int) titleLayout {
 	if !m.titleVisible {
+		return titleLayout{}
+	}
+	rows := r.titleRows(width, height)
+	layout := titleLayout{
+		visible: true,
+		top:     r.titleTop(width, height),
+		rows:    rows,
+	}
+	titleWidth := 0
+	for _, titleRow := range rows {
+		titleWidth = maxInt(titleWidth, len([]rune(titleRow.text)))
+		layout.lastTitleRow = maxInt(layout.lastTitleRow, titleRow.rowOffset)
+	}
+	layout.clearStart = maxInt(1, (width-titleWidth)/2-1)
+	layout.clearEnd = layout.clearStart + titleWidth + 1
+	if layout.clearEnd > width-2 {
+		layout.clearEnd = width - 2
+	}
+	return layout
+}
+
+func (r renderer) titleCell(ctx renderContext, row, col int) (string, bool) {
+	if !ctx.title.visible {
 		return "", false
 	}
-	top := r.titleTop(width, height)
-	for _, titleRow := range r.titleRows(width, height) {
-		if row != top+titleRow.rowOffset {
+	for _, titleRow := range ctx.title.rows {
+		if row != ctx.title.top+titleRow.rowOffset {
 			continue
 		}
 		runes := []rune(titleRow.text)
-		start := maxInt(1, (width-len(runes))/2)
+		start := maxInt(1, (ctx.width-len(runes))/2)
 		index := col - start
 		if index >= 0 && index < len(runes) {
 			return titleRow.style.Render(string(runes[index])), true
@@ -312,22 +392,29 @@ func (r renderer) titleCell(m Model, row, col, width, height int) (string, bool)
 	return "", false
 }
 
-func (r renderer) quietMessageCell(m Model, row, col, width, height int) (string, bool) {
+func (r renderer) newMessageLayout(m Model, width, height int) messageLayout {
 	if m.titleVisible || m.quietMessage == "" || m.lastSnapshotError != "" || m.cruiseStatus() != cruiseQuiet {
-		return "", false
-	}
-	messageRow := maxInt(2, height/2)
-	if row != messageRow {
-		return "", false
+		return messageLayout{}
 	}
 	runes := []rune(m.quietMessage)
 	if len(runes) > width-2 {
 		runes = runes[:maxInt(width-2, 0)]
 	}
-	start := maxInt(1, (width-len(runes))/2)
-	index := col - start
-	if index >= 0 && index < len(runes) {
-		return r.styles.Status.Render(string(runes[index])), true
+	return messageLayout{
+		visible: true,
+		row:     maxInt(2, height/2),
+		start:   maxInt(1, (width-len(runes))/2),
+		runes:   runes,
+	}
+}
+
+func (r renderer) quietMessageCell(ctx renderContext, row, col int) (string, bool) {
+	if !ctx.message.visible || row != ctx.message.row {
+		return "", false
+	}
+	index := col - ctx.message.start
+	if index >= 0 && index < len(ctx.message.runes) {
+		return r.styles.Status.Render(string(ctx.message.runes[index])), true
 	}
 	return "", false
 }
@@ -388,21 +475,15 @@ const (
 	brightStar
 )
 
-func (r renderer) star(m Model, row, col, width, height int) starKind {
-	if row <= 0 || row >= height-1 || col <= 0 || col >= width-1 {
+func (ctx renderContext) star(m Model, p point) starKind {
+	if p.row <= 0 || p.row >= ctx.height-1 || p.col <= 0 || p.col >= ctx.width-1 {
 		return noStar
 	}
-	if r.inCruiseClearLane(m, row, col, width, height) {
+	if ctx.inCruiseClearLane(m, p) {
 		return noStar
 	}
-	for _, star := range m.cruiseStars {
-		if !star.visible || int(star.row) != row || star.col != col {
-			continue
-		}
-		if star.bright {
-			return brightStar
-		}
-		return dimStar
+	if star, ok := ctx.stars[p]; ok {
+		return star
 	}
 	return noStar
 }
@@ -414,30 +495,18 @@ func minInt(a, b int) int {
 	return b
 }
 
-func (r renderer) inCruiseClearLane(m Model, row, col, width, height int) bool {
-	if m.titleVisible {
-		top := r.titleTop(width, height)
-		titleWidth := 0
-		lastTitleRow := 0
-		for _, titleRow := range r.titleRows(width, height) {
-			titleWidth = maxInt(titleWidth, len([]rune(titleRow.text)))
-			lastTitleRow = maxInt(lastTitleRow, titleRow.rowOffset)
-		}
-		titleStart := maxInt(1, (width-titleWidth)/2-1)
-		titleEnd := titleStart + titleWidth + 1
-		if titleEnd > width-2 {
-			titleEnd = width - 2
-		}
-		if row >= top && row <= top+lastTitleRow && col >= titleStart && col <= titleEnd {
+func (ctx renderContext) inCruiseClearLane(m Model, p point) bool {
+	if ctx.title.visible {
+		if p.row >= ctx.title.top && p.row <= ctx.title.top+ctx.title.lastTitleRow && p.col >= ctx.title.clearStart && p.col <= ctx.title.clearEnd {
 			return true
 		}
-		if row == top+lastTitleRow+1 {
+		if p.row == ctx.title.top+ctx.title.lastTitleRow+1 {
 			return true
 		}
 	}
 
 	playerRow := m.playerRow()
-	return row >= playerRow-2 && row <= playerRow && col >= m.playerCol-3 && col <= m.playerCol+3
+	return p.row >= playerRow-2 && p.row <= playerRow && p.col >= m.playerCol-3 && p.col <= m.playerCol+3
 }
 
 func fitStyledLine(s string, width int) string {
