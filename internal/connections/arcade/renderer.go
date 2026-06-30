@@ -2,6 +2,7 @@ package arcade
 
 import (
 	"fmt"
+	"hash/fnv"
 	"os"
 	"strings"
 
@@ -107,11 +108,29 @@ type renderContext struct {
 	title         titleLayout
 	message       messageLayout
 	playerSprites map[point]string
-	combatSprites map[point]string
+	combatSprites map[point]combatSpriteCell
 	effects       map[point]struct{}
 	enemies       map[point]struct{}
 	bullets       map[point]struct{}
 	stars         map[point]starKind
+}
+
+type combatSpriteCell struct {
+	glyph    string
+	colorKey string
+}
+
+var enemyPalette = []lipgloss.Color{
+	lipgloss.Color("201"),
+	lipgloss.Color("204"),
+	lipgloss.Color("208"),
+	lipgloss.Color("214"),
+	lipgloss.Color("178"),
+	lipgloss.Color("81"),
+	lipgloss.Color("45"),
+	lipgloss.Color("39"),
+	lipgloss.Color("51"),
+	lipgloss.Color("118"),
 }
 
 const (
@@ -321,7 +340,7 @@ func (r renderer) newRenderContext(m Model, width, height int) renderContext {
 		title:         r.newTitleLayout(m, width, height),
 		message:       r.newMessageLayout(m, width, height),
 		playerSprites: make(map[point]string),
-		combatSprites: make(map[point]string),
+		combatSprites: make(map[point]combatSpriteCell),
 		effects:       make(map[point]struct{}, len(m.effects)),
 		enemies:       make(map[point]struct{}, len(m.enemies)),
 		bullets:       make(map[point]struct{}, len(m.bullets)),
@@ -349,7 +368,7 @@ func (r renderer) newRenderContext(m Model, width, height int) renderContext {
 				ctx.combatSprites[point{
 					row: enemy.Row + rowOffset,
 					col: enemy.Col + colOffset,
-				}] = string(cell)
+				}] = combatSpriteCell{glyph: string(cell), colorKey: enemy.ColorKey}
 			}
 		}
 	}
@@ -390,7 +409,7 @@ func (r renderer) cell(m Model, ctx renderContext, row, col int) string {
 		return r.styles.Score.Render(r.glyphs.Explosion)
 	}
 	if spriteCell, ok := ctx.combatSprites[p]; ok {
-		return r.styles.Enemy.Render(spriteCell)
+		return r.enemyStyle(spriteCell.colorKey).Render(spriteCell.glyph)
 	}
 	if _, ok := ctx.enemies[p]; ok {
 		return r.styles.Enemy.Render(r.glyphs.EnemyBasic)
@@ -407,6 +426,16 @@ func (r renderer) cell(m Model, ctx renderContext, row, col int) string {
 	default:
 		return " "
 	}
+}
+
+func (r renderer) enemyStyle(colorKey string) lipgloss.Style {
+	if colorKey == "" || len(enemyPalette) == 0 {
+		return r.styles.Enemy
+	}
+
+	hasher := fnv.New32a()
+	_, _ = hasher.Write([]byte(colorKey))
+	return r.styles.Enemy.Foreground(enemyPalette[int(hasher.Sum32())%len(enemyPalette)])
 }
 
 func (r renderer) newTitleLayout(m Model, width, height int) titleLayout {

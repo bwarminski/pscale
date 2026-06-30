@@ -477,6 +477,33 @@ func TestCombatViewDistinguishesClassesWithoutANSIColor(t *testing.T) {
 	c.Assert(view, qt.Contains, "~█~")
 }
 
+func TestFingerprintColorRendersDifferentANSIStylesForSameClass(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	defer setANSI256ForTest()()
+
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	spec := enemySpriteFor(enemyClassActive, spriteTierForBoard(model.boardWidth(), model.boardHeight()))
+	model.combatEnemies = []combatEnemy{
+		{ID: "enemy-a", Class: enemyClassActive, ColorKey: "fingerprint-a", Row: 4, Col: 4, Hitbox: spec.Hitbox},
+		{ID: "enemy-b", Class: enemyClassActive, ColorKey: "fingerprint-b", Row: 4, Col: 12, Hitbox: spec.Hitbox},
+	}
+
+	renderer := newRenderer(rendererOptions{})
+	styleA := renderer.enemyStyle("fingerprint-a").Render("▼")
+	styleB := renderer.enemyStyle("fingerprint-b").Render("▼")
+	view := model.View()
+	stripped := stripANSI(view)
+
+	c.Assert(styleA, qt.Not(qt.Equals), styleB)
+	c.Assert(view, qt.Contains, styleA)
+	c.Assert(view, qt.Contains, styleB)
+	c.Assert(strings.Count(stripped, "▼"), qt.Equals, 2)
+	c.Assert(stripped, qt.Contains, "\\█/")
+}
+
 func TestPlayerSpriteRendersCompactAndNormalTiers(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
