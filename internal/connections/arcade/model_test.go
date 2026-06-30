@@ -290,7 +290,7 @@ func TestTitleRemainsVisibleUntilStartAcrossSnapshotStates(t *testing.T) {
 
 			view := stripANSI(tt.model.View())
 
-			c.Assert(view, qt.Contains, "QUERY BLAST")
+			c.Assert(titleHasQueryBlastBrand(view), qt.IsTrue)
 			c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
 			c.Assert(view, qt.Contains, "PRESS ENTER TO START")
 		})
@@ -316,16 +316,19 @@ func queryBlastMarqueeSubstrings() []string {
 	}
 }
 
+func titleHasQueryBlastBrand(view string) bool {
+	return strings.Contains(view, "QUERY BLAST") || strings.Contains(view, queryBlastMarqueeSubstrings()[0])
+}
+
 func TestInitialViewShowsTitleAndStartAffordance(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
 	view := stripANSI(model.View())
 
-	c.Assert(view, qt.Contains, "QUERY BLAST")
+	c.Assert(titleHasQueryBlastBrand(view), qt.IsTrue)
 	c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
 	c.Assert(view, qt.Contains, "PRESS ENTER TO START")
-	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")
 	c.Assert(view, qt.Contains, "READ-ONLY")
 }
 
@@ -343,11 +346,65 @@ func TestTallWideViewShowsFullQueryBlastTitle(t *testing.T) {
 	c.Assert(view, qt.Not(qt.Contains), "QUERY BLAST")
 }
 
+func TestShortUsableWideViewShowsFullQueryBlastTitle(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	defer setANSI256ForTest()()
+
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 110, 25)
+
+	view := stripANSI(model.View())
+
+	for _, row := range queryBlastMarqueeSubstrings() {
+		c.Assert(view, qt.Contains, row, qt.Commentf("missing row %q", row))
+	}
+	c.Assert(view, qt.Contains, defaultGlyphSet().Player)
+	c.Assert(titleHasBlankRowBeforePlayer(t, view), qt.IsTrue)
+	c.Assert(view, qt.Not(qt.Contains), "QUERY BLAST\n")
+}
+
+func TestTooShortWideViewUsesCompactTitle(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model = resizeModel(t, model, 110, 23)
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "QUERY BLAST")
+	c.Assert(view, qt.Contains, "LIVE DATABASE ARCADE")
+	c.Assert(view, qt.Contains, "PRESS ENTER TO START")
+	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")
+	c.Assert(view, qt.Contains, defaultGlyphSet().Player)
+}
+
+func titleHasBlankRowBeforePlayer(t *testing.T, view string) bool {
+	t.Helper()
+	lines := strings.Split(view, "\n")
+	lastTitle := -1
+	player := -1
+	for i, line := range lines {
+		if strings.Contains(line, "PRESS ENTER TO START") {
+			lastTitle = i
+		}
+		if strings.Contains(line, defaultGlyphSet().Player) {
+			player = i
+		}
+	}
+	if lastTitle < 0 || player < 0 || lastTitle+1 >= player {
+		return false
+	}
+	separator := strings.Trim(lines[lastTitle+1], " ║|")
+	return separator == ""
+}
+
 func TestWideShortViewUsesCompactQueryBlastTitle(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
-	model = resizeModel(t, model, 140, 24)
+	model = resizeModel(t, model, 140, 23)
 
 	view := stripANSI(model.View())
 
@@ -362,11 +419,11 @@ func TestMinimumTallTitleViewUsesCompactTitleAndShowsPlayer(t *testing.T) {
 	forceUnicodeForTest(t)
 	glyphs := defaultGlyphSet()
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
-	model = resizeModel(t, model, 80, 27)
+	model = resizeModel(t, model, 80, 23)
 
 	view := stripANSI(model.View())
 
-	c.Assert(model.boardHeight(), qt.Equals, 25)
+	c.Assert(model.boardHeight(), qt.Equals, 21)
 	c.Assert(view, qt.Contains, "QUERY BLAST")
 	c.Assert(view, qt.Contains, glyphs.Player)
 	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")

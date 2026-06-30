@@ -79,6 +79,11 @@ type titleRow struct {
 	style     lipgloss.Style
 }
 
+const (
+	marqueeTitleMaxOffset     = 16
+	marqueeTitlePlayerGapRows = 1
+)
+
 func newRenderer(options rendererOptions) renderer {
 	glyphs := defaultGlyphSet()
 	if options.ASCII {
@@ -302,9 +307,20 @@ func (r renderer) titleCell(m Model, row, col, width, height int) (string, bool)
 
 func (r renderer) titleTop(width, height int) int {
 	if r.usesMarqueeTitle(width, height) {
-		return maxInt(2, height/3-1)
+		return r.marqueeTitleTop(width, height)
 	}
 	return maxInt(2, height/3)
+}
+
+func (r renderer) marqueeTitleTop(width, height int) int {
+	centered := maxInt(2, height/3-1)
+	lastSafeTop := r.lastSafeMarqueeTitleTop(height)
+	return minInt(centered, lastSafeTop)
+}
+
+func (r renderer) lastSafeMarqueeTitleTop(height int) int {
+	playerRow := height - 2
+	return playerRow - marqueeTitlePlayerGapRows - 1 - marqueeTitleMaxOffset
 }
 
 func (r renderer) titleRows(width, height int) []titleRow {
@@ -334,7 +350,7 @@ func (r renderer) titleRows(width, height int) []titleRow {
 }
 
 func (r renderer) usesMarqueeTitle(width, height int) bool {
-	return !r.ascii && width >= 72 && height >= 26
+	return !r.ascii && width >= 72 && r.lastSafeMarqueeTitleTop(height) >= 2
 }
 
 type starKind int
@@ -388,6 +404,13 @@ func positiveMod(value, divisor int) int {
 	return result
 }
 
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
 func (r renderer) inCruiseClearLane(m Model, row, col, width, height int) bool {
 	if m.titleVisible && m.cruiseStatus() == cruiseQuiet {
 		top := r.titleTop(width, height)
@@ -403,6 +426,9 @@ func (r renderer) inCruiseClearLane(m Model, row, col, width, height int) bool {
 			titleEnd = width - 2
 		}
 		if row >= top && row <= top+lastTitleRow && col >= titleStart && col <= titleEnd {
+			return true
+		}
+		if row == top+lastTitleRow+1 {
 			return true
 		}
 	}
