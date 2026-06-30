@@ -2,7 +2,6 @@ package arcade
 
 import (
 	"fmt"
-	"hash/fnv"
 	"os"
 	"strings"
 
@@ -406,35 +405,6 @@ func (r renderer) star(m Model, row, col, width, height int) starKind {
 		return dimStar
 	}
 	return noStar
-}
-
-func starHash(m Model, width, height, sourceRow, col int) uint32 {
-	h := fnv.New32a()
-	_, _ = fmt.Fprintf(h, "%s/%s/%s/%s/%d/%d/%d/%d", m.target.Database, m.target.Branch, m.target.Keyspace, m.target.Shard, width, height, sourceRow, col)
-	return h.Sum32()
-}
-
-func starSparkleBucket(frameBucket int) int {
-	if starSparkleFrames <= 1 {
-		return frameBucket
-	}
-	return frameBucket / starSparkleFrames
-}
-
-func starSourceRow(row, height, offset int) int {
-	interiorHeight := height - 2
-	if interiorHeight <= 0 {
-		return row
-	}
-	return positiveMod(row-1-offset, interiorHeight) + 1
-}
-
-func positiveMod(value, divisor int) int {
-	result := value % divisor
-	if result < 0 {
-		return result + divisor
-	}
-	return result
 }
 
 func minInt(a, b int) int {

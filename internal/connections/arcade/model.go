@@ -23,7 +23,6 @@ const (
 	maxFrameElapsed       = 250 * time.Millisecond
 	bulletRowsPerSecond   = 18
 	starCruiseDuration    = 4 * time.Second
-	starSparkleFrames     = 8
 	starSpawnInterval     = 50 * time.Millisecond
 	quietMessageDelay     = 6 * time.Second
 	quietMessageInterval  = 9 * time.Second

@@ -498,7 +498,7 @@ func TestCruiseStarfieldMovesAcrossFrames(t *testing.T) {
 	before := stripANSI(model.View())
 
 	updated := updateFrame(t, model, time.Unix(1, 0))
-	for i := 1; i <= starSparkleFrames; i++ {
+	for i := 1; i <= 8; i++ {
 		updated = updateFrame(t, updated, time.Unix(1, int64(time.Duration(i)*50*time.Millisecond)))
 	}
 	after := stripANSI(updated.View())
@@ -522,14 +522,6 @@ func TestCruiseStarfieldMovesAtReferenceSpeed(t *testing.T) {
 	moved := model.starScrollOffset() - startOffset
 	c.Assert(moved >= 5, qt.IsTrue, qt.Commentf("moved=%d", moved))
 	c.Assert(moved <= 6, qt.IsTrue, qt.Commentf("moved=%d", moved))
-}
-
-func TestStarScrollOffsetMovesStarsTowardPlayer(t *testing.T) {
-	c := qt.New(t)
-	const height = 24
-
-	c.Assert(starSourceRow(6, height, 1), qt.Equals, 5)
-	c.Assert(starSourceRow(1, height, 1), qt.Equals, 22)
 }
 
 func TestCruiseStarfieldSparklesDeterministicallyForSameFrame(t *testing.T) {
