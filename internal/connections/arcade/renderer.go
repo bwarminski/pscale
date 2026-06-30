@@ -277,6 +277,9 @@ func (r renderer) cruiseStatusText(m Model) string {
 	if m.lastSnapshotError != "" {
 		return "REFRESH ERROR"
 	}
+	if combatVisualActive(m) {
+		return "COMBAT"
+	}
 	switch m.cruiseStatus() {
 	case cruiseActivity:
 		return "ACTIVITY DETECTED"
@@ -480,7 +483,7 @@ func (r renderer) titleCell(ctx renderContext, row, col int) (string, bool) {
 }
 
 func (r renderer) newMessageLayout(m Model, width, height int) messageLayout {
-	if m.titleVisible || m.quietMessage == "" || m.lastSnapshotError != "" || m.cruiseStatus() != cruiseQuiet {
+	if m.titleVisible || combatVisualActive(m) || m.quietMessage == "" || m.lastSnapshotError != "" || m.cruiseStatus() != cruiseQuiet {
 		return messageLayout{}
 	}
 	runes := []rune(m.quietMessage)
@@ -585,6 +588,10 @@ func (r renderer) spriteRows(spec spriteSpec) []string {
 
 func combatActive(m Model) bool {
 	return len(m.combatEnemies) > 0 || m.score > 0 || len(m.effects) > 0
+}
+
+func combatVisualActive(m Model) bool {
+	return len(m.combatEnemies) > 0 || len(m.bullets) > 0 || len(m.effects) > 0
 }
 
 func playerTopRow(m Model, spec spriteSpec) int {

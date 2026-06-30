@@ -461,6 +461,68 @@ func TestCombatViewShowsScoreFireAndEnemySprite(t *testing.T) {
 	c.Assert(view, qt.Contains, "▼")
 }
 
+func TestCombatViewSuppressesQuietStatusAndMessage(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model.quietMessage = "No meaningful traffic detected. Enjoy the stars."
+	model.combatEnemies = []combatEnemy{{
+		ID:       "debug-1",
+		Class:    enemyClassActive,
+		ColorKey: "debug-1",
+		Row:      4,
+		Col:      4,
+		Hitbox:   enemySpriteFor(enemyClassActive, spriteTierNormal).Hitbox,
+	}}
+	model.score = hitScore
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "COMBAT")
+	c.Assert(view, qt.Contains, "SCORE 000100")
+	c.Assert(view, qt.Not(qt.Contains), "QUIET")
+	c.Assert(view, qt.Not(qt.Contains), "No meaningful traffic detected")
+}
+
+func TestScoreOnlyViewAllowsQuietStatusAndMessage(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model.quietMessage = "No meaningful traffic detected. Enjoy the stars."
+	model.score = hitScore
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "QUIET")
+	c.Assert(view, qt.Contains, "No meaningful traffic detected")
+	c.Assert(view, qt.Contains, "SCORE 000100")
+	c.Assert(view, qt.Not(qt.Contains), "COMBAT")
+}
+
+func TestCombatViewKeepsRefreshErrorStatus(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model.lastSnapshotError = "refresh failed"
+	model.combatEnemies = []combatEnemy{{
+		ID:       "debug-1",
+		Class:    enemyClassActive,
+		ColorKey: "debug-1",
+		Row:      4,
+		Col:      4,
+		Hitbox:   enemySpriteFor(enemyClassActive, spriteTierNormal).Hitbox,
+	}}
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "REFRESH ERROR")
+	c.Assert(view, qt.Not(qt.Contains), "COMBAT")
+	c.Assert(view, qt.Contains, "SCORE")
+}
+
 func TestCompactCombatViewUsesOneCellEnemy(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
@@ -548,6 +610,7 @@ func TestPlayerSpriteRendersCompactAndNormalTiers(t *testing.T) {
 	c.Assert(stripANSI(compact.View()), qt.Contains, "▲")
 	c.Assert(stripANSI(normal.View()), qt.Contains, "╭▲╮")
 	c.Assert(stripANSI(normal.View()), qt.Contains, "╰█╯")
+	c.Assert(stripANSI(normal.View()), qt.Contains, "╨╨")
 }
 
 func TestSuppressedLiveEnemyReappearsAfterTTL(t *testing.T) {
@@ -756,7 +819,8 @@ func TestQuietCruiseMessageDisappearsWhenActivityArrives(t *testing.T) {
 
 	view := stripANSI(model.View())
 	c.Assert(model.cruiseStatus(), qt.Equals, cruiseActivity)
-	c.Assert(view, qt.Contains, "ACTIVITY DETECTED")
+	c.Assert(view, qt.Contains, "COMBAT")
+	c.Assert(view, qt.Not(qt.Contains), "ACTIVITY DETECTED")
 	c.Assert(containsQuietMessage(view), qt.IsFalse)
 }
 
@@ -878,7 +942,7 @@ func TestShortUsableWideViewShowsFullQueryBlastTitle(t *testing.T) {
 	defer setANSI256ForTest()()
 
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
-	model = resizeModel(t, model, 110, 25)
+	model = resizeModel(t, model, 110, 26)
 
 	view := stripANSI(model.View())
 
