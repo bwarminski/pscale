@@ -368,17 +368,16 @@ func (r renderer) star(m Model, row, col, width, height int) starKind {
 	if r.inCruiseClearLane(m, row, col, width, height) {
 		return noStar
 	}
-	sourceRow := starSourceRow(row, height, m.starScrollOffset())
-	v := starHash(m, width, height, sourceRow, col)
-	if v%59 != 0 {
-		return noStar
+	for _, star := range m.cruiseStars {
+		if !star.visible || int(star.row) != row || star.col != col {
+			continue
+		}
+		if star.bright {
+			return brightStar
+		}
+		return dimStar
 	}
-	cycle := 11 + int((v>>8)%17)
-	localPhase := int((v >> 16) % uint32(cycle))
-	if (starSparkleBucket(m.frameBucket)+localPhase)%cycle == 0 {
-		return brightStar
-	}
-	return dimStar
+	return noStar
 }
 
 func starHash(m Model, width, height, sourceRow, col int) uint32 {

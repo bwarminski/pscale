@@ -3,6 +3,7 @@ package arcade
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"math"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ const (
 	bulletRowsPerSecond   = 18
 	starCruiseDuration    = 4 * time.Second
 	starSparkleFrames     = 8
+	starSpawnInterval     = 50 * time.Millisecond
 )
 
 type Target struct {
@@ -66,6 +68,13 @@ type bullet struct {
 	col int
 }
 
+type cruiseStar struct {
+	row     float64
+	col     int
+	visible bool
+	bright  bool
+}
+
 type Model struct {
 	ctx               context.Context
 	client            ConnectionsClient
@@ -81,6 +90,8 @@ type Model struct {
 	frameInterval     time.Duration
 	lastFrame         time.Time
 	starScrollRows    float64
+	starRandState     uint64
+	cruiseStars       []cruiseStar
 	frameBucket       int
 	width             int
 	height            int
@@ -100,7 +111,7 @@ type ConnectionsClient interface {
 func NewModel(ctx context.Context, client ConnectionsClient, sort live.SortMode, target Target, refreshInterval time.Duration) Model {
 	width := defaultWidth
 	height := defaultHeight
-	return Model{
+	m := Model{
 		ctx:             ctx,
 		client:          client,
 		sort:            sort,
@@ -114,6 +125,8 @@ func NewModel(ctx context.Context, client ConnectionsClient, sort live.SortMode,
 		playerCol:       width / 2,
 		titleVisible:    true,
 	}
+	m.resetCruiseStars()
+	return m
 }
 
 func FixtureSnapshots() []live.ConnectionList {
@@ -141,6 +154,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = maxInt(msg.Height, 4)
 		m.frameInterval = frameIntervalForWidth(m.width)
 		m.playerCol = clampInt(m.playerCol, 1, m.boardWidth()-2)
+		m.resetCruiseStars()
 		return m, nil
 	case snapshotTickMsg:
 		if m.client == nil {
@@ -334,6 +348,63 @@ func (m *Model) advanceStars(elapsed time.Duration) {
 		return
 	}
 	m.starScrollRows += elapsed.Seconds() * float64(m.starInteriorHeight()) / starCruiseDuration.Seconds()
+	if len(m.cruiseStars) == 0 {
+		m.resetCruiseStars()
+	}
+	distance := elapsed.Seconds() * float64(m.starInteriorHeight()) / starCruiseDuration.Seconds()
+	kept := make([]cruiseStar, 0, len(m.cruiseStars))
+	for _, star := range m.cruiseStars {
+		star.row += distance
+		if m.nextStarFloat() < 0.01 {
+			star.visible = !star.visible
+		}
+		if star.row <= float64(m.boardHeight()-2) {
+			kept = append(kept, star)
+		}
+	}
+	m.cruiseStars = kept
+	if len(m.cruiseStars) < m.maxCruiseStars() && m.nextStarFloat() < elapsed.Seconds()/starSpawnInterval.Seconds() {
+		m.cruiseStars = append(m.cruiseStars, m.newCruiseStar(1))
+	}
+}
+
+func (m *Model) resetCruiseStars() {
+	m.starRandState = m.starSeed()
+	m.cruiseStars = nil
+	for i := 0; i < m.maxCruiseStars()/2; i++ {
+		row := 1 + int(m.nextStarFloat()*float64(maxInt(m.starInteriorHeight(), 1)))
+		m.cruiseStars = append(m.cruiseStars, m.newCruiseStar(row))
+	}
+}
+
+func (m Model) starSeed() uint64 {
+	h := fnv.New64a()
+	_, _ = fmt.Fprintf(h, "%s/%s/%s/%s/%d/%d", m.target.Database, m.target.Branch, m.target.Keyspace, m.target.Shard, m.boardWidth(), m.boardHeight())
+	seed := h.Sum64()
+	if seed == 0 {
+		return 1
+	}
+	return seed
+}
+
+func (m *Model) newCruiseStar(row int) cruiseStar {
+	width := maxInt(m.boardWidth()-2, 1)
+	return cruiseStar{
+		row:     float64(row),
+		col:     1 + int(m.nextStarFloat()*float64(width)),
+		visible: true,
+		bright:  m.nextStarFloat() < 0.18,
+	}
+}
+
+func (m Model) maxCruiseStars() int {
+	boardCells := maxInt((m.boardWidth()-2)*(m.boardHeight()-2), 1)
+	return maxInt(boardCells/60, 1)
+}
+
+func (m *Model) nextStarFloat() float64 {
+	m.starRandState = m.starRandState*6364136223846793005 + 1442695040888963407
+	return float64(m.starRandState>>11) * (1.0 / (1 << 53))
 }
 
 func (m Model) starScrollOffset() int {

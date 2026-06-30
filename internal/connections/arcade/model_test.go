@@ -466,24 +466,6 @@ func TestCruiseStarfieldMovesAcrossFrames(t *testing.T) {
 	c.Assert(after, qt.Contains, glyphs.Player)
 }
 
-func TestCruiseStarfieldDoesNotFlickerEveryFrame(t *testing.T) {
-	c := qt.New(t)
-	forceUnicodeForTest(t)
-	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
-	model.titleVisible = false
-	at := time.Unix(1, 0)
-
-	model = updateFrame(t, model, at)
-	before := stripANSI(model.View())
-	for i := 1; i <= 3; i++ {
-		model = updateFrame(t, model, at.Add(time.Duration(i)*50*time.Millisecond))
-	}
-	after := stripANSI(model.View())
-
-	c.Assert(model.starScrollOffset(), qt.Equals, 0)
-	c.Assert(after, qt.Equals, before)
-}
-
 func TestCruiseStarfieldMovesAtReferenceSpeed(t *testing.T) {
 	c := qt.New(t)
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
@@ -534,19 +516,37 @@ func TestCruiseStarfieldTwinklesPerStarWithoutGlobalFlicker(t *testing.T) {
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
 	model.titleVisible = false
 	model = resizeModel(t, model, 100, 28)
-	twinkled := model
-	twinkled.frameBucket = model.frameBucket + starSparkleFrames
+	twinkled := updateFrame(t, model, time.Unix(1, 0))
+	for i := 1; i <= 100; i++ {
+		twinkled = updateFrame(t, twinkled, time.Unix(1, 0).Add(time.Duration(i)*time.Millisecond))
+	}
 
 	before := starCells(stripANSI(model.View()))
 	after := starCells(stripANSI(twinkled.View()))
 
 	presenceChanged := changedStarPresence(before, after)
-	glyphChanged := changedStarGlyphs(before, after)
 	visible := len(before) + len(after)
 
-	c.Assert(presenceChanged, qt.Equals, 0)
-	c.Assert(glyphChanged > 0, qt.IsTrue, qt.Commentf("changed=%d", glyphChanged))
-	c.Assert(glyphChanged < visible/2, qt.IsTrue, qt.Commentf("changed=%d visible=%d", glyphChanged, visible))
+	c.Assert(twinkled.starScrollOffset(), qt.Equals, model.starScrollOffset())
+	c.Assert(presenceChanged > 0, qt.IsTrue, qt.Commentf("changed=%d", presenceChanged))
+	c.Assert(presenceChanged < visible/2, qt.IsTrue, qt.Commentf("changed=%d visible=%d", presenceChanged, visible))
+}
+
+func TestCruiseStarfieldPauseFreezesRandomSparkle(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+	model = updateFrame(t, model, time.Unix(1, 0))
+	paused := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+
+	before := stripANSI(paused.View())
+	for i := 1; i <= 20; i++ {
+		paused = updateFrame(t, paused, time.Unix(1, 0).Add(time.Duration(i)*50*time.Millisecond))
+	}
+
+	c.Assert(stripANSI(paused.View()), qt.Equals, before)
 }
 
 func TestCruiseStarfieldDensityStaysQuiet(t *testing.T) {
@@ -586,16 +586,6 @@ func changedStarPresence(before, after map[string]string) int {
 	}
 	for key := range after {
 		if _, ok := before[key]; !ok {
-			changed++
-		}
-	}
-	return changed
-}
-
-func changedStarGlyphs(before, after map[string]string) int {
-	changed := 0
-	for key, beforeGlyph := range before {
-		if afterGlyph, ok := after[key]; ok && afterGlyph != beforeGlyph {
 			changed++
 		}
 	}
