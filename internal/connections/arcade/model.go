@@ -429,19 +429,23 @@ func (m Model) durationTimer() tea.Cmd {
 	})
 }
 
-func (m *Model) advanceBullets(elapsed time.Duration) {
+func (m *Model) advanceBullets(elapsed time.Duration) []bulletMotion {
 	if elapsed <= 0 {
-		return
+		return nil
 	}
 	distance := elapsed.Seconds() * bulletRowsPerSecond
 	kept := m.bullets[:0]
+	motions := make([]bulletMotion, 0, len(m.bullets))
 	for _, b := range m.bullets {
-		b.row -= distance
-		if b.row > 0 {
-			kept = append(kept, b)
+		moved := b
+		moved.row -= distance
+		if moved.row > 0 {
+			kept = append(kept, moved)
+			motions = append(motions, bulletMotion{start: b, end: moved})
 		}
 	}
 	m.bullets = kept
+	return motions
 }
 
 func (m *Model) syncCombatProjection() {
@@ -490,8 +494,8 @@ func (m *Model) advanceCombat(elapsed time.Duration) {
 		return
 	}
 	m.resolveBulletHits()
-	m.advanceBullets(elapsed)
-	m.resolveBulletHits()
+	motions := m.advanceBullets(elapsed)
+	m.resolveBulletPathHits(motions)
 	m.advanceEffects(elapsed)
 	m.advanceSuppression(elapsed)
 }
@@ -503,6 +507,37 @@ func (m *Model) resolveBulletHits() {
 		hit := false
 		for _, enemy := range m.combatEnemies {
 			if !bulletHitsEnemy(b, enemy) {
+				continue
+			}
+			hit = true
+			if _, alreadyHit := hitEnemies[enemy.ID]; alreadyHit {
+				break
+			}
+			hitEnemies[enemy.ID] = struct{}{}
+			m.score += hitScore
+			m.effects = append(m.effects, combatEffect{Row: enemy.Row, Col: enemy.Col, Remaining: effectDuration})
+			m.suppressedEnemies[enemy.ID] = suppressedEnemy{Remaining: enemySuppressionDuration}
+			break
+		}
+		if !hit {
+			keptBullets = append(keptBullets, b)
+		}
+	}
+	m.bullets = keptBullets
+	m.syncCombatProjection()
+}
+
+func (m *Model) resolveBulletPathHits(motions []bulletMotion) {
+	if len(motions) == 0 || len(m.bullets) == 0 {
+		return
+	}
+
+	keptBullets := m.bullets[:0]
+	hitEnemies := map[string]struct{}{}
+	for i, b := range m.bullets {
+		hit := false
+		for _, enemy := range m.combatEnemies {
+			if !bulletPathHitsEnemy(motions[i], enemy) {
 				continue
 			}
 			hit = true

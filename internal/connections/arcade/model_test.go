@@ -379,6 +379,38 @@ func TestCombatHitResolvesBeforeBulletMovement(t *testing.T) {
 	c.Assert(model.bullets, qt.HasLen, 0)
 }
 
+func TestCombatSweptBulletHitCatchesOneRowHitbox(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select pg_sleep(10)"},
+	}, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	model.syncCombatProjection()
+	c.Assert(model.combatEnemies, qt.HasLen, 1)
+
+	enemy := model.combatEnemies[0]
+	enemy.Hitbox = rect{
+		Row:    enemy.Hitbox.Row + enemy.Hitbox.Height - 1,
+		Col:    enemy.Hitbox.Col,
+		Width:  enemy.Hitbox.Width,
+		Height: 1,
+	}
+	model.combatEnemies[0] = enemy
+	model.bullets = []bullet{{
+		row: float64(enemy.Row + enemy.Hitbox.Row + 3),
+		col: enemy.Col + enemy.Hitbox.Col,
+	}}
+
+	model.advanceCombat(250 * time.Millisecond)
+
+	c.Assert(model.score, qt.Equals, hitScore)
+	c.Assert(model.bullets, qt.HasLen, 0)
+	c.Assert(model.effects, qt.HasLen, 1)
+	c.Assert(model.suppressedEnemies[enemy.ID].Remaining > 0, qt.IsTrue)
+	c.Assert(model.combatEnemies, qt.HasLen, 0)
+}
+
 func TestCombatViewShowsScoreFireAndEnemySprite(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)

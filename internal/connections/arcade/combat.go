@@ -32,6 +32,11 @@ type suppressedEnemy struct {
 	Remaining time.Duration
 }
 
+type bulletMotion struct {
+	start bullet
+	end   bullet
+}
+
 func bulletHitsEnemy(b bullet, enemy combatEnemy) bool {
 	row := int(b.row)
 	col := b.col
@@ -39,4 +44,21 @@ func bulletHitsEnemy(b bullet, enemy combatEnemy) bool {
 		row < enemy.Row+enemy.Hitbox.Row+enemy.Hitbox.Height &&
 		col >= enemy.Col+enemy.Hitbox.Col &&
 		col < enemy.Col+enemy.Hitbox.Col+enemy.Hitbox.Width
+}
+
+func bulletPathHitsEnemy(path bulletMotion, enemy combatEnemy) bool {
+	left := enemy.Col + enemy.Hitbox.Col
+	right := left + enemy.Hitbox.Width
+	if path.end.col < left || path.end.col >= right {
+		return false
+	}
+
+	startRow := int(path.start.row)
+	endRow := int(path.end.row)
+	minRow := minInt(startRow, endRow)
+	maxRow := maxInt(startRow, endRow)
+	top := enemy.Row + enemy.Hitbox.Row
+	bottom := top + enemy.Hitbox.Height - 1
+
+	return maxRow >= top && minRow <= bottom
 }
