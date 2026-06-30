@@ -448,9 +448,9 @@ func (m *Model) advanceBullets(elapsed time.Duration) []bulletMotion {
 	for _, b := range m.bullets {
 		moved := b
 		moved.row -= distance
+		motions = append(motions, bulletMotion{start: b, end: moved})
 		if moved.row > 0 {
 			kept = append(kept, moved)
-			motions = append(motions, bulletMotion{start: b, end: moved})
 		}
 	}
 	m.bullets = kept
@@ -537,16 +537,16 @@ func (m *Model) resolveBulletHits() {
 }
 
 func (m *Model) resolveBulletPathHits(motions []bulletMotion) {
-	if len(motions) == 0 || len(m.bullets) == 0 {
+	if len(motions) == 0 {
 		return
 	}
 
 	keptBullets := m.bullets[:0]
 	hitEnemies := map[string]struct{}{}
-	for i, b := range m.bullets {
+	for _, motion := range motions {
 		hit := false
 		for _, enemy := range m.combatEnemies {
-			if !bulletPathHitsEnemy(motions[i], enemy) {
+			if !bulletPathHitsEnemy(motion, enemy) {
 				continue
 			}
 			hit = true
@@ -559,8 +559,8 @@ func (m *Model) resolveBulletPathHits(motions []bulletMotion) {
 			m.suppressedEnemies[enemy.ID] = suppressedEnemy{Remaining: enemySuppressionDuration}
 			break
 		}
-		if !hit {
-			keptBullets = append(keptBullets, b)
+		if !hit && motion.end.row > 0 {
+			keptBullets = append(keptBullets, motion.end)
 		}
 	}
 	m.bullets = keptBullets
