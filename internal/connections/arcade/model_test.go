@@ -1012,6 +1012,52 @@ func TestCoreGlyphsAreOneCellWide(t *testing.T) {
 	}
 }
 
+func TestSpriteTierSelectionUsesCompactFallbackOnSmallBoards(t *testing.T) {
+	c := qt.New(t)
+	c.Assert(spriteTierForBoard(50, 18), qt.Equals, spriteTierCompact)
+	c.Assert(enemySpriteFor(enemyClassActive, spriteTierCompact).Width, qt.Equals, 1)
+	c.Assert(playerSpriteFor(spriteTierCompact).Width, qt.Equals, 1)
+}
+
+func TestSpriteTierSelectionUsesNormalOnStandardBoards(t *testing.T) {
+	c := qt.New(t)
+	enemy := enemySpriteFor(enemyClassActive, spriteTierForBoard(80, 24))
+	player := playerSpriteFor(spriteTierForBoard(80, 24))
+	c.Assert(enemy.Tier, qt.Equals, spriteTierNormal)
+	c.Assert(enemy.Width > 1, qt.IsTrue)
+	c.Assert(enemy.Height > 1, qt.IsTrue)
+	c.Assert(enemy.Hitbox.Width > 0, qt.IsTrue)
+	c.Assert(enemy.Origin.Col >= 0, qt.IsTrue)
+	c.Assert(player.Tier, qt.Equals, spriteTierNormal)
+	c.Assert(player.Width > 1, qt.IsTrue)
+	c.Assert(player.Height > 1, qt.IsTrue)
+	c.Assert(player.Muzzle.Row, qt.Equals, 0)
+	c.Assert(player.Muzzle.Col >= 0, qt.IsTrue)
+}
+
+func TestSpriteRowsUseSingleCellGlyphs(t *testing.T) {
+	c := qt.New(t)
+	for _, tier := range []spriteTier{spriteTierCompact, spriteTierNormal} {
+		assertSpriteRowsUseSingleCellGlyphs(c, playerSpriteFor(tier))
+	}
+	for _, class := range []enemyClass{enemyClassActive, enemyClassBlocked, enemyClassBlocker, enemyClassIdleTransaction, enemyClassLockWait, enemyClassClientWait, enemyClassIOWait, enemyClassInternalWait, enemyClassUnknown} {
+		for _, tier := range []spriteTier{spriteTierCompact, spriteTierNormal} {
+			assertSpriteRowsUseSingleCellGlyphs(c, enemySpriteFor(class, tier))
+		}
+	}
+}
+
+func assertSpriteRowsUseSingleCellGlyphs(c *qt.C, spec spriteSpec) {
+	for _, row := range spec.Rows {
+		for _, cell := range strings.Split(row, "") {
+			if cell == spriteTransparentCell {
+				continue
+			}
+			c.Assert(lipgloss.Width(cell), qt.Equals, 1, qt.Commentf("%s %s %q", spec.ID, spec.Tier, cell))
+		}
+	}
+}
+
 func TestStarGlyphsAvoidDominantGameplaySprites(t *testing.T) {
 	c := qt.New(t)
 	glyphs := defaultGlyphSet()
