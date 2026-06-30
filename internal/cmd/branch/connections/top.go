@@ -54,6 +54,9 @@ the server reports available targets.`,
 			if flags.pewpew && flags.capture != "" {
 				return errors.New("--pewpew cannot be combined with --capture")
 			}
+			if flags.pewpewDebug && !flags.pewpew {
+				return errors.New("--pewpew-debug requires --pewpew")
+			}
 			if flags.pewpew && flags.replay != "" {
 				return errors.New("--pewpew cannot be combined with --replay")
 			}
@@ -102,21 +105,24 @@ the server reports available targets.`,
 	cmd.Flags().StringVar(&flags.keyspace, "keyspace", "", "Vitess keyspace to target.")
 	cmd.Flags().StringVar(&flags.shard, "shard", "", "Vitess shard to target.")
 	cmd.Flags().BoolVar(&flags.pewpew, "pewpew", false, "Launch the read-only arcade view.")
+	cmd.Flags().BoolVar(&flags.pewpewDebug, "pewpew-debug", false, "Enable Query Blast debug scenarios.")
 	_ = cmd.Flags().MarkHidden("pewpew")
+	_ = cmd.Flags().MarkHidden("pewpew-debug")
 
 	return cmd
 }
 
 type topFlags struct {
-	interval time.Duration
-	capture  string
-	replay   string
-	duration time.Duration
-	instance string
-	role     string
-	keyspace string
-	shard    string
-	pewpew   bool
+	interval    time.Duration
+	capture     string
+	replay      string
+	duration    time.Duration
+	instance    string
+	role        string
+	keyspace    string
+	shard       string
+	pewpew      bool
+	pewpewDebug bool
 }
 
 func (f topFlags) filter() connectionFilter {
@@ -160,7 +166,7 @@ func runTop(ctx context.Context, cmd *cobra.Command, ch *cmdutil.Helper, args []
 			Branch:   request.Branch,
 			Keyspace: source.Target.Keyspace,
 			Shard:    source.Target.Shard,
-		}, flags.duration, flags.interval)
+		}, flags.duration, flags.interval, flags.pewpewDebug)
 	}
 
 	return runTopWithSource(ctx, cmd, ch, request, source, flags)
@@ -374,11 +380,13 @@ func runInteractive(ctx context.Context, client tui.ConnectionsClient, duration,
 	return runTeaProgram(model, tea.WithAltScreen(), tea.WithContext(runCtx))
 }
 
-func runArcade(ctx context.Context, client arcade.ConnectionsClient, sort live.SortMode, target arcade.Target, duration, interval time.Duration) error {
+func runArcade(ctx context.Context, client arcade.ConnectionsClient, sort live.SortMode, target arcade.Target, duration, interval time.Duration, debugScenarios bool) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	model := arcade.NewModel(runCtx, client, sort, target, interval).WithDuration(duration)
+	model := arcade.NewModel(runCtx, client, sort, target, interval).
+		WithDuration(duration).
+		WithDebugScenarios(debugScenarios)
 	return runTeaProgram(model, tea.WithAltScreen(), tea.WithContext(runCtx))
 }
 

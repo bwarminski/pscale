@@ -87,39 +87,42 @@ type cruiseStar struct {
 }
 
 type Model struct {
-	ctx               context.Context
-	client            ConnectionsClient
-	sort              live.SortMode
-	target            Target
-	refreshInterval   time.Duration
-	now               func() time.Time
-	loadingSnapshot   bool
-	lastSnapshot      live.ConnectionList
-	hasSnapshot       bool
-	lastSnapshotError string
-	consecutiveErrors int
-	frameInterval     time.Duration
-	lastFrame         time.Time
-	starScrollRows    float64
-	starRandState     uint64
-	cruiseStars       []cruiseStar
-	quietMessage      string
-	quietMessageAge   time.Duration
-	quietMessageCycle int
-	frameBucket       int
-	width             int
-	height            int
-	playerCol         int
-	bullets           []bullet
-	enemies           []enemy
-	combatEnemies     []combatEnemy
-	scenarioEnemies   []scenarioEnemy
-	effects           []combatEffect
-	suppressedEnemies map[string]suppressedEnemy
-	titleVisible      bool
-	paused            bool
-	score             int
-	duration          time.Duration
+	ctx                 context.Context
+	client              ConnectionsClient
+	sort                live.SortMode
+	target              Target
+	refreshInterval     time.Duration
+	now                 func() time.Time
+	loadingSnapshot     bool
+	lastSnapshot        live.ConnectionList
+	hasSnapshot         bool
+	lastSnapshotError   string
+	consecutiveErrors   int
+	frameInterval       time.Duration
+	lastFrame           time.Time
+	starScrollRows      float64
+	starRandState       uint64
+	cruiseStars         []cruiseStar
+	quietMessage        string
+	quietMessageAge     time.Duration
+	quietMessageCycle   int
+	frameBucket         int
+	width               int
+	height              int
+	playerCol           int
+	bullets             []bullet
+	enemies             []enemy
+	combatEnemies       []combatEnemy
+	debugScenarios      bool
+	debugScenarioClass  enemyClass
+	debugScenarioSerial int
+	scenarioEnemies     []scenarioEnemy
+	effects             []combatEffect
+	suppressedEnemies   map[string]suppressedEnemy
+	titleVisible        bool
+	paused              bool
+	score               int
+	duration            time.Duration
 }
 
 type ConnectionsClient interface {
@@ -234,6 +237,14 @@ func (m Model) WithDuration(duration time.Duration) Model {
 	return m
 }
 
+func (m Model) WithDebugScenarios(enabled bool) Model {
+	m.debugScenarios = enabled
+	if enabled && m.debugScenarioClass == "" {
+		m.debugScenarioClass = enemyClassActive
+	}
+	return m
+}
+
 func (m Model) View() string {
 	return newRenderer(rendererOptions{ASCII: useASCIIFallback()}).render(m)
 }
@@ -288,13 +299,37 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "Q", "ctrl+c":
 		return m, tea.Quit
+	case "1":
+		if m.debugScenarios {
+			m.debugScenarioSerial++
+			m.scenarioEnemies = append(m.scenarioEnemies, scenarioEnemy{
+				ID:    fmt.Sprintf("debug-%d", m.debugScenarioSerial),
+				Class: m.selectedDebugScenarioClass(),
+			})
+			m.syncCombatProjection()
+			return m, nil
+		}
 	case "left", "h", "a", "A":
 		m.playerCol = clampInt(m.playerCol-1, 1, m.playerMaxCol())
+	case "]":
+		if m.debugScenarios {
+			m.debugScenarioClass = nextDebugScenarioClass(m.selectedDebugScenarioClass())
+			m.syncCombatProjection()
+			return m, nil
+		}
 	case "right", "l", "d", "D":
 		m.playerCol = clampInt(m.playerCol+1, 1, m.playerMaxCol())
 	case " ":
 		m.bullets = append(m.bullets, m.playerBullet())
 		return m, nil
+	case "0":
+		if m.debugScenarios {
+			m.scenarioEnemies = nil
+			m.effects = nil
+			m.suppressedEnemies = map[string]suppressedEnemy{}
+			m.syncCombatProjection()
+			return m, nil
+		}
 	case "enter":
 		return m, nil
 	case "p", "P", "esc":
@@ -654,6 +689,31 @@ func (m Model) connectionCount() int {
 		return 0
 	}
 	return len(m.lastSnapshot.Connections)
+}
+
+func (m Model) selectedDebugScenarioClass() enemyClass {
+	if m.debugScenarioClass == "" {
+		return enemyClassActive
+	}
+	return m.debugScenarioClass
+}
+
+func nextDebugScenarioClass(class enemyClass) enemyClass {
+	classes := []enemyClass{
+		enemyClassActive,
+		enemyClassLockWait,
+		enemyClassClientWait,
+		enemyClassIOWait,
+		enemyClassInternalWait,
+		enemyClassIdleTransaction,
+		enemyClassUnknown,
+	}
+	for i, candidate := range classes {
+		if class == candidate {
+			return classes[(i+1)%len(classes)]
+		}
+	}
+	return enemyClassActive
 }
 
 func (m Model) snapshotAgeText() string {

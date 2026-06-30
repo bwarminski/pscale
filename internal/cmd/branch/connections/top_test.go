@@ -231,6 +231,23 @@ func TestTopCmdPewPewFlagIsHidden(t *testing.T) {
 	c.Assert(flag.Hidden, qt.IsTrue)
 }
 
+func TestTopCmdPewPewDebugFlagIsHiddenAndRequiresPewPew(t *testing.T) {
+	c := qt.New(t)
+	cmd := testTopCmd(&cmdutil.Helper{Config: &config.Config{}})
+
+	flag := cmd.Flags().Lookup("pewpew-debug")
+
+	c.Assert(flag, qt.Not(qt.IsNil))
+	c.Assert(flag.Hidden, qt.IsTrue)
+
+	cmd = topCmdForServerAndEngine("http://example.invalid", ps.DatabaseEnginePostgres, &bytes.Buffer{})
+	cmd.SetArgs([]string{"pgload", "main", "--pewpew-debug"})
+
+	err := cmd.Execute()
+
+	c.Assert(err, qt.ErrorMatches, "--pewpew-debug requires --pewpew")
+}
+
 func TestTopCmdHelpOmitsPewPew(t *testing.T) {
 	c := qt.New(t)
 	var out bytes.Buffer

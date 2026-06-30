@@ -475,6 +475,96 @@ func TestSuppressedLiveEnemyReappearsAfterTTL(t *testing.T) {
 	c.Assert(model.combatEnemies, qt.HasLen, 1)
 }
 
+func TestDebugScenarioKeysRequireDebugMode(t *testing.T) {
+	c := qt.New(t)
+	baseModel := func() Model {
+		model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+		model.titleVisible = false
+		model = resizeModel(t, model, 80, 24)
+		model.scenarioEnemies = []scenarioEnemy{{ID: "debug-1", Class: enemyClassLockWait}}
+		model.effects = []combatEffect{{Row: 5, Col: 5, Remaining: effectDuration}}
+		model.suppressedEnemies = map[string]suppressedEnemy{"debug-1": {Remaining: enemySuppressionDuration}}
+		model.debugScenarioClass = enemyClassClientWait
+		model.debugScenarioSerial = 1
+		model.syncCombatProjection()
+		return model
+	}
+
+	spawnAttempt := updateKey(t, baseModel(), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+	cycleAttempt := updateKey(t, baseModel(), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("]")})
+	clearAttempt := updateKey(t, baseModel(), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("0")})
+
+	c.Assert(spawnAttempt.debugScenarioSerial, qt.Equals, 1)
+	c.Assert(spawnAttempt.scenarioEnemies, qt.HasLen, 1)
+	c.Assert(cycleAttempt.debugScenarioClass, qt.Equals, enemyClassClientWait)
+	c.Assert(clearAttempt.scenarioEnemies, qt.HasLen, 1)
+	c.Assert(clearAttempt.effects, qt.HasLen, 1)
+	c.Assert(clearAttempt.suppressedEnemies["debug-1"].Remaining, qt.Equals, enemySuppressionDuration)
+}
+
+func TestDebugScenarioEnemySurvivesFrameAndCanBeHitWithoutLiveActivity(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration)).WithDebugScenarios(true)
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	model = updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+
+	c.Assert(model.debugScenarioClass, qt.Equals, enemyClassActive)
+	c.Assert(model.scenarioEnemies, qt.HasLen, 1)
+	c.Assert(model.combatEnemies, qt.HasLen, 1)
+
+	model = updateFrame(t, model, time.Unix(12, 0))
+	model = updateFrame(t, model, time.Unix(12, int64(50*time.Millisecond)))
+	c.Assert(model.combatEnemies, qt.HasLen, 1)
+
+	updated, _ := model.Update(snapshotMsg{list: live.NewConnectionList(time.Unix(13, 0), nil, live.SortByDuration)})
+	model = updated.(Model)
+	c.Assert(model.scenarioEnemies, qt.HasLen, 1)
+	c.Assert(model.combatEnemies, qt.HasLen, 1)
+
+	enemy := model.combatEnemies[0]
+	model.bullets = []bullet{{
+		row: float64(enemy.Row + enemy.Hitbox.Row),
+		col: enemy.Col + enemy.Hitbox.Col,
+	}}
+
+	model.advanceCombat(50 * time.Millisecond)
+
+	c.Assert(model.score, qt.Equals, hitScore)
+	c.Assert(model.effects, qt.HasLen, 1)
+	c.Assert(model.suppressedEnemies[enemy.ID].Remaining > 0, qt.IsTrue)
+}
+
+func TestDebugScenarioCycleCanSpawnWaitClassSprites(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration)).WithDebugScenarios(true)
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+
+	model = updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("]")})
+	c.Assert(model.debugScenarioClass, qt.Equals, enemyClassLockWait)
+	model = updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+
+	model = updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("]")})
+	c.Assert(model.debugScenarioClass, qt.Equals, enemyClassClientWait)
+	model = updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+
+	model = updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("]")})
+	c.Assert(model.debugScenarioClass, qt.Equals, enemyClassIOWait)
+	model = updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+
+	view := stripANSI(model.View())
+
+	c.Assert(model.scenarioEnemies, qt.HasLen, 3)
+	c.Assert(model.scenarioEnemies[0].Class, qt.Equals, enemyClassLockWait)
+	c.Assert(model.scenarioEnemies[1].Class, qt.Equals, enemyClassClientWait)
+	c.Assert(model.scenarioEnemies[2].Class, qt.Equals, enemyClassIOWait)
+	c.Assert(view, qt.Contains, "◆█◆")
+	c.Assert(view, qt.Contains, "≋█≋")
+	c.Assert(view, qt.Contains, "◜█◝")
+}
+
 func TestActiveSnapshotShowsActivityDetectedBeforeWaveSystem(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
