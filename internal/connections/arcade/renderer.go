@@ -313,7 +313,7 @@ func (r renderer) titleCell(m Model, row, col, width, height int) (string, bool)
 }
 
 func (r renderer) quietMessageCell(m Model, row, col, width, height int) (string, bool) {
-	if m.titleVisible || m.quietMessage == "" || m.cruiseStatus() != cruiseQuiet {
+	if m.titleVisible || m.quietMessage == "" || m.lastSnapshotError != "" || m.cruiseStatus() != cruiseQuiet {
 		return "", false
 	}
 	messageRow := maxInt(2, height/2)
@@ -415,7 +415,7 @@ func minInt(a, b int) int {
 }
 
 func (r renderer) inCruiseClearLane(m Model, row, col, width, height int) bool {
-	if m.titleVisible && m.cruiseStatus() == cruiseQuiet {
+	if m.titleVisible {
 		top := r.titleTop(width, height)
 		titleWidth := 0
 		lastTitleRow := 0

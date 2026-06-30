@@ -184,6 +184,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.consecutiveErrors++
 			m.lastSnapshotError = msg.err.Error()
+			m.clearQuietMessage()
 			return m, nil
 		}
 		if msg.list.HasUnreachableInstance() {
@@ -198,7 +199,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.lastSnapshot = msg.list
 		m.hasSnapshot = true
-		if !m.snapshotQuiet(msg.list) {
+		if !listIsQuiet(msg.list) {
 			m.clearQuietMessage()
 		}
 		return m, nil
@@ -245,6 +246,20 @@ func (m Model) firstBulletRow() int {
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.titleVisible {
+		switch msg.String() {
+		case "q", "Q", "ctrl+c":
+			return m, tea.Quit
+		case "enter":
+			m.titleVisible = false
+			return m, nil
+		case "p", "P", "esc":
+			m.paused = !m.paused
+			return m, nil
+		default:
+			return m, nil
+		}
+	}
 	switch msg.String() {
 	case "q", "Q", "ctrl+c":
 		return m, tea.Quit
@@ -256,10 +271,6 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.bullets = append(m.bullets, bullet{row: float64(m.playerRow() - 1), col: m.playerCol})
 		return m, nil
 	case "enter":
-		if m.titleVisible {
-			m.titleVisible = false
-			return m, nil
-		}
 		return m, nil
 	case "p", "P", "esc":
 		m.paused = !m.paused
@@ -274,23 +285,24 @@ func (m Model) cruiseStatus() cruiseStatus {
 	if !m.hasSnapshot {
 		return cruiseLoading
 	}
-	for _, conn := range m.lastSnapshot.Connections {
-		state := strings.ToLower(strings.TrimSpace(conn.State))
-		if state != "" && state != "idle" && state != "sleep" {
-			return cruiseActivity
-		}
+	if !listIsQuiet(m.lastSnapshot) {
+		return cruiseActivity
 	}
 	return cruiseQuiet
 }
 
-func (m Model) snapshotQuiet(list live.ConnectionList) bool {
+func listIsQuiet(list live.ConnectionList) bool {
 	for _, conn := range list.Connections {
-		state := strings.ToLower(strings.TrimSpace(conn.State))
-		if state != "" && state != "idle" && state != "sleep" {
+		if !connectionIsQuiet(conn) {
 			return false
 		}
 	}
 	return true
+}
+
+func connectionIsQuiet(conn live.Connection) bool {
+	state := strings.ToLower(strings.TrimSpace(conn.State))
+	return state == "" || state == "idle" || state == "sleep"
 }
 
 func (m Model) frameTick() tea.Cmd {
@@ -398,7 +410,7 @@ func (m *Model) advanceStars(elapsed time.Duration) {
 }
 
 func (m *Model) advanceQuietMessage(elapsed time.Duration) {
-	if elapsed <= 0 || m.titleVisible || m.cruiseStatus() != cruiseQuiet {
+	if elapsed <= 0 || m.titleVisible || m.lastSnapshotError != "" || m.cruiseStatus() != cruiseQuiet {
 		return
 	}
 	m.quietMessageAge += elapsed

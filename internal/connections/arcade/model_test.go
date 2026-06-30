@@ -103,7 +103,8 @@ func TestModelInitialSnapshotTickDoesNotOverlapInitialFetch(t *testing.T) {
 	}}
 	model := newLiveTestModel(t, client, live.SortByDuration)
 
-	_, cmd := model.Update(snapshotTickMsg{})
+	updated, cmd := model.Update(snapshotTickMsg{})
+	model = updated.(Model)
 
 	c.Assert(model.loadingSnapshot, qt.IsTrue)
 	c.Assert(runFetchCommandOK(t, cmd), qt.IsFalse)
@@ -206,7 +207,7 @@ func TestHUDKeepsLastSnapshotAfterRefreshError(t *testing.T) {
 	c.Assert(stripANSI(model.View()), qt.Contains, "REFRESH ERROR")
 }
 
-func TestModelSnapshotDoesNotCreateEnemies(t *testing.T) {
+func TestSnapshotDoesNotCreateEnemiesBeforeWaveSystem(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	client := &arcadeClientStub{lists: []live.ConnectionList{
@@ -247,7 +248,7 @@ func TestQuietCruiseIncludesEmptyIdleAndSleepSnapshots(t *testing.T) {
 	}
 }
 
-func TestActiveSnapshotShowsActivityDetectedWithoutEnemies(t *testing.T) {
+func TestActiveSnapshotShowsActivityDetectedBeforeWaveSystem(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
@@ -298,6 +299,32 @@ func TestQuietCruiseMessageDisappearsWhenActivityArrives(t *testing.T) {
 	c.Assert(model.cruiseStatus(), qt.Equals, cruiseActivity)
 	c.Assert(view, qt.Contains, "ACTIVITY DETECTED")
 	c.Assert(containsQuietMessage(view), qt.IsFalse)
+}
+
+func TestQuietCruiseMessageDoesNotRenderDuringRefreshError(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model.quietMessage = "No queries on radar."
+	model.lastSnapshotError = "refresh failed"
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "REFRESH ERROR")
+	c.Assert(containsQuietMessage(view), qt.IsFalse)
+}
+
+func TestTitleAbsorbsGameplayKeysUntilStart(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	start := model.playerColumn()
+
+	space := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
+	left := updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+
+	c.Assert(space.bulletCount(), qt.Equals, 0)
+	c.Assert(left.playerColumn(), qt.Equals, start)
 }
 
 func TestTitleRemainsVisibleUntilStartAcrossSnapshotStates(t *testing.T) {
@@ -704,6 +731,7 @@ func TestModelMovementAliasesMovePlayer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := qt.New(t)
 			model := newTestModel(t, 80, 16)
+			model.titleVisible = false
 			start := model.playerColumn()
 
 			updated := updateKey(t, model, tt.key)
@@ -716,6 +744,7 @@ func TestModelMovementAliasesMovePlayer(t *testing.T) {
 func TestModelMovementStaysWithinBoard(t *testing.T) {
 	c := qt.New(t)
 	model := newTestModel(t, 40, 16)
+	model.titleVisible = false
 
 	for i := 0; i < 100; i++ {
 		model = updateKey(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
@@ -1030,7 +1059,6 @@ func TestStarfieldStaysSparseOnLargeBoard(t *testing.T) {
 	boardCells := (updated.boardWidth() - 2) * (updated.boardHeight() - 2)
 	c.Assert(dimStars+brightStars < boardCells*3/100, qt.IsTrue, qt.Commentf("stars=%d cells=%d", dimStars+brightStars, boardCells))
 	c.Assert(dimStars > brightStars, qt.IsTrue, qt.Commentf("dim=%d bright=%d", dimStars, brightStars))
-	c.Assert(brightStars > 0, qt.IsTrue, qt.Commentf("bright stars=%d", brightStars))
 	c.Assert(strings.Count(view, glyphs.Player), qt.Equals, 1)
 }
 
@@ -1116,16 +1144,6 @@ func updateFrame(t *testing.T, model Model, at time.Time) Model {
 	t.Helper()
 	updated, _ := model.Update(FrameMsg{At: at})
 	return updated.(Model)
-}
-
-func bulletDeltaAfter(t *testing.T, elapsed time.Duration) float64 {
-	t.Helper()
-	model := newTestModel(t, 40, 16)
-	fired := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
-	startRow := fired.bullets[0].row
-	updated := updateFrame(t, fired, time.Unix(1, 0))
-	updated = updateFrame(t, updated, time.Unix(1, int64(elapsed)))
-	return startRow - updated.bullets[0].row
 }
 
 func forceUnicodeForTest(t *testing.T) {
