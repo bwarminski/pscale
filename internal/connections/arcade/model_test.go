@@ -261,6 +261,45 @@ func TestActiveSnapshotShowsActivityDetectedWithoutEnemies(t *testing.T) {
 	c.Assert(view, qt.Not(qt.Contains), defaultGlyphSet().EnemyBasic)
 }
 
+func TestQuietCruiseMessageAppearsAfterQuietPeriod(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+
+	c.Assert(stripANSI(model.View()), qt.Not(qt.Contains), "No queries on radar.")
+
+	updated := updateFrame(t, model, time.Unix(1, 0))
+	for i := 1; i <= 300; i++ {
+		updated = updateFrame(t, updated, time.Unix(1, 0).Add(time.Duration(i)*50*time.Millisecond))
+		if containsQuietMessage(stripANSI(updated.View())) {
+			break
+		}
+	}
+
+	c.Assert(containsQuietMessage(stripANSI(updated.View())), qt.IsTrue)
+}
+
+func TestQuietCruiseMessageDisappearsWhenActivityArrives(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+	model.quietMessage = "No queries on radar."
+
+	updated, _ := model.Update(snapshotMsg{list: live.NewConnectionList(time.Unix(11, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select 1"},
+	}, live.SortByDuration)})
+	model = updated.(Model)
+
+	view := stripANSI(model.View())
+	c.Assert(model.cruiseStatus(), qt.Equals, cruiseActivity)
+	c.Assert(view, qt.Contains, "ACTIVITY DETECTED")
+	c.Assert(containsQuietMessage(view), qt.IsFalse)
+}
+
 func TestTitleRemainsVisibleUntilStartAcrossSnapshotStates(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -590,6 +629,15 @@ func changedStarPresence(before, after map[string]string) int {
 		}
 	}
 	return changed
+}
+
+func containsQuietMessage(view string) bool {
+	for _, message := range quietMessages {
+		if strings.Contains(view, message) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestASCIIQuietCruiseRendersTitleStarsAndPlayer(t *testing.T) {

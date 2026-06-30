@@ -267,6 +267,9 @@ func (r renderer) cell(m Model, row, col, width, height int) string {
 	if titleCell, ok := r.titleCell(m, row, col, width, height); ok {
 		return titleCell
 	}
+	if messageCell, ok := r.quietMessageCell(m, row, col, width, height); ok {
+		return messageCell
+	}
 	if inBounds(row, col, width, height) && row == m.playerRow() && col == m.playerCol {
 		return r.styles.Player.Render(r.glyphs.Player)
 	}
@@ -301,6 +304,26 @@ func (r renderer) titleCell(m Model, row, col, width, height int) (string, bool)
 		if index >= 0 && index < len(runes) {
 			return titleRow.style.Render(string(runes[index])), true
 		}
+	}
+	return "", false
+}
+
+func (r renderer) quietMessageCell(m Model, row, col, width, height int) (string, bool) {
+	if m.titleVisible || m.quietMessage == "" || m.cruiseStatus() != cruiseQuiet {
+		return "", false
+	}
+	messageRow := maxInt(2, height/2)
+	if row != messageRow {
+		return "", false
+	}
+	runes := []rune(m.quietMessage)
+	if len(runes) > width-2 {
+		runes = runes[:maxInt(width-2, 0)]
+	}
+	start := maxInt(1, (width-len(runes))/2)
+	index := col - start
+	if index >= 0 && index < len(runes) {
+		return r.styles.Status.Render(string(runes[index])), true
 	}
 	return "", false
 }

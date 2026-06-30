@@ -25,7 +25,19 @@ const (
 	starCruiseDuration    = 4 * time.Second
 	starSparkleFrames     = 8
 	starSpawnInterval     = 50 * time.Millisecond
+	quietMessageDelay     = 6 * time.Second
+	quietMessageInterval  = 9 * time.Second
 )
+
+var quietMessages = []string{
+	"All is quiet...",
+	"No meaningful traffic detected. Enjoy the stars.",
+	"Space is calm without queries",
+	"No queries on radar.",
+	"The database is experiencing inner peace.",
+	"Query activity is below arcade threshold.",
+	"Nothing to shoot. This is probably good news.",
+}
 
 type Target struct {
 	Database string
@@ -92,6 +104,9 @@ type Model struct {
 	starScrollRows    float64
 	starRandState     uint64
 	cruiseStars       []cruiseStar
+	quietMessage      string
+	quietMessageAge   time.Duration
+	quietMessageCycle int
 	frameBucket       int
 	width             int
 	height            int
@@ -184,6 +199,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.lastSnapshot = msg.list
 		m.hasSnapshot = true
+		if !m.snapshotQuiet(msg.list) {
+			m.clearQuietMessage()
+		}
 		return m, nil
 	case tea.KeyMsg:
 		return m.handleKey(msg)
@@ -193,6 +211,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.frameTick()
 		}
 		m.advanceStars(elapsed)
+		m.advanceQuietMessage(elapsed)
 		m.frameBucket++
 		m.advanceBullets(elapsed)
 		return m, m.frameTick()
@@ -262,6 +281,16 @@ func (m Model) cruiseStatus() cruiseStatus {
 		}
 	}
 	return cruiseQuiet
+}
+
+func (m Model) snapshotQuiet(list live.ConnectionList) bool {
+	for _, conn := range list.Connections {
+		state := strings.ToLower(strings.TrimSpace(conn.State))
+		if state != "" && state != "idle" && state != "sleep" {
+			return false
+		}
+	}
+	return true
 }
 
 func (m Model) frameTick() tea.Cmd {
@@ -366,6 +395,45 @@ func (m *Model) advanceStars(elapsed time.Duration) {
 	if len(m.cruiseStars) < m.maxCruiseStars() && m.nextStarFloat() < elapsed.Seconds()/starSpawnInterval.Seconds() {
 		m.cruiseStars = append(m.cruiseStars, m.newCruiseStar(1))
 	}
+}
+
+func (m *Model) advanceQuietMessage(elapsed time.Duration) {
+	if elapsed <= 0 || m.titleVisible || m.cruiseStatus() != cruiseQuiet {
+		return
+	}
+	m.quietMessageAge += elapsed
+	if m.quietMessageCycle == 0 {
+		if m.quietMessageAge < quietMessageDelay {
+			return
+		}
+		m.quietMessage = quietMessages[m.nextQuietMessageIndex()]
+		m.quietMessageAge = 0
+		m.quietMessageCycle++
+		return
+	}
+	if m.quietMessageAge < quietMessageInterval {
+		return
+	}
+	if m.nextStarFloat() < 0.35 {
+		m.quietMessage = ""
+	} else {
+		m.quietMessage = quietMessages[m.nextQuietMessageIndex()]
+	}
+	m.quietMessageAge = 0
+	m.quietMessageCycle++
+}
+
+func (m *Model) clearQuietMessage() {
+	m.quietMessage = ""
+	m.quietMessageAge = 0
+	m.quietMessageCycle = 0
+}
+
+func (m *Model) nextQuietMessageIndex() int {
+	if len(quietMessages) == 0 {
+		return 0
+	}
+	return int(m.nextStarFloat()*float64(len(quietMessages))) % len(quietMessages)
 }
 
 func (m *Model) resetCruiseStars() {
