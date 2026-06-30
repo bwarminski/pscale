@@ -369,16 +369,25 @@ func (r renderer) star(m Model, row, col, width, height int) starKind {
 		return noStar
 	}
 	sourceRow := starSourceRow(row, height, m.starScrollOffset())
+	v := starHash(m, width, height, sourceRow, col)
+	if v%59 != 0 {
+		return noStar
+	}
+	phase := starSparkleBucket(m.frameBucket)
+	localPhase := int((v / 59) % 13)
+	if (phase+localPhase)%7 == 0 {
+		return noStar
+	}
+	if (phase+localPhase)%11 == 0 {
+		return brightStar
+	}
+	return dimStar
+}
+
+func starHash(m Model, width, height, sourceRow, col int) uint32 {
 	h := fnv.New32a()
 	_, _ = fmt.Fprintf(h, "%s/%s/%s/%s/%d/%d/%d/%d", m.target.Database, m.target.Branch, m.target.Keyspace, m.target.Shard, width, height, sourceRow, col)
-	v := h.Sum32()
-	if v%47 == 0 {
-		if (int(v/47)+starSparkleBucket(m.frameBucket))%11 == 0 {
-			return brightStar
-		}
-		return dimStar
-	}
-	return noStar
+	return h.Sum32()
 }
 
 func starSparkleBucket(frameBucket int) int {

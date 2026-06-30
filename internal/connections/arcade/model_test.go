@@ -3,6 +3,7 @@ package arcade
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -525,6 +526,68 @@ func TestCruiseStarfieldSparklesDeterministicallyForSameFrame(t *testing.T) {
 
 	c.Assert(firstView, qt.Equals, secondView)
 	c.Assert(firstView, qt.Contains, glyphs.StarBright)
+}
+
+func TestCruiseStarfieldTwinklesPerStarWithoutGlobalFlicker(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+	twinkled := model
+	twinkled.frameBucket = model.frameBucket + starSparkleFrames
+
+	before := starCells(stripANSI(model.View()))
+	after := starCells(stripANSI(twinkled.View()))
+
+	changed := changedStarPresence(before, after)
+	visible := len(before) + len(after)
+
+	c.Assert(changed > 0, qt.IsTrue, qt.Commentf("changed=%d", changed))
+	c.Assert(changed < visible/2, qt.IsTrue, qt.Commentf("changed=%d visible=%d", changed, visible))
+}
+
+func TestCruiseStarfieldDensityStaysQuiet(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+
+	view := stripANSI(model.View())
+	stars := starCells(view)
+	boardCells := (model.boardWidth() - 2) * (model.boardHeight() - 2)
+
+	c.Assert(len(stars) > 0, qt.IsTrue)
+	c.Assert(len(stars) < boardCells*2/100, qt.IsTrue, qt.Commentf("stars=%d cells=%d", len(stars), boardCells))
+}
+
+func starCells(view string) map[string]string {
+	glyphs := defaultGlyphSet()
+	cells := map[string]string{}
+	for row, line := range strings.Split(view, "\n") {
+		for col, cell := range strings.Split(line, "") {
+			if cell == glyphs.StarDim || cell == glyphs.StarBright {
+				cells[fmt.Sprintf("%d:%d", row, col)] = cell
+			}
+		}
+	}
+	return cells
+}
+
+func changedStarPresence(before, after map[string]string) int {
+	changed := 0
+	for key := range before {
+		if _, ok := after[key]; !ok {
+			changed++
+		}
+	}
+	for key := range after {
+		if _, ok := before[key]; !ok {
+			changed++
+		}
+	}
+	return changed
 }
 
 func TestASCIIQuietCruiseRendersTitleStarsAndPlayer(t *testing.T) {
