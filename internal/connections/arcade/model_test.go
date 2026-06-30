@@ -248,6 +248,56 @@ func TestQuietCruiseIncludesEmptyIdleAndSleepSnapshots(t *testing.T) {
 	}
 }
 
+func TestProjectCombatEntitiesClassifiesRows(t *testing.T) {
+	c := qt.New(t)
+	start := time.Unix(10, 0)
+	xactID := "tx-10"
+	queryID := "query-30"
+	list := live.NewConnectionList(start, []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", TransactionID: &xactID, QueryText: "select pg_sleep(10)"},
+		{PID: 20, Instance: "primary", State: "active", BlockedBy: []int{10}, WaitEventType: "Lock", WaitEvent: "transactionid"},
+		{PID: 30, Instance: "primary", State: "active", QueryID: &queryID, WaitEventType: "Client", WaitEvent: "ClientRead"},
+		{PID: 40, Instance: "primary", State: "idle in transaction"},
+		{PID: 50, Instance: "primary", State: "active", WaitEventType: "IO", WaitEvent: "DataFileRead"},
+		{PID: 60, Instance: "primary", State: "active", WaitEventType: "LWLock", WaitEvent: "BufferContent"},
+	}, live.SortByBlocked)
+
+	entities := projectCombatEntities(list)
+
+	c.Assert(entities, qt.HasLen, 6)
+	c.Assert(entities[0].Class, qt.Equals, enemyClassBlocker)
+	c.Assert(entities[1].Class, qt.Equals, enemyClassBlocked)
+	c.Assert(entities[2].Class, qt.Equals, enemyClassClientWait)
+	c.Assert(entities[3].Class, qt.Equals, enemyClassIdleTransaction)
+	c.Assert(entities[4].Class, qt.Equals, enemyClassIOWait)
+	c.Assert(entities[5].Class, qt.Equals, enemyClassInternalWait)
+	c.Assert(entities[0].ID, qt.Not(qt.Equals), "")
+	c.Assert(entities[0].ColorKey, qt.Not(qt.Equals), "")
+}
+
+func TestProjectCombatEntitiesClassifiesLockWaitWithoutBlockingGraph(t *testing.T) {
+	c := qt.New(t)
+	list := live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", WaitEventType: "Lock", WaitEvent: "tuple"},
+	}, live.SortByDuration)
+
+	entities := projectCombatEntities(list)
+
+	c.Assert(entities, qt.HasLen, 1)
+	c.Assert(entities[0].Class, qt.Equals, enemyClassLockWait)
+}
+
+func TestProjectCombatEntitiesIgnoresQuietRows(t *testing.T) {
+	c := qt.New(t)
+	list := live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "idle"},
+		{PID: 11, Instance: "primary", State: "sleep"},
+		{PID: 12, Instance: "primary"},
+	}, live.SortByDuration)
+
+	c.Assert(projectCombatEntities(list), qt.HasLen, 0)
+}
+
 func TestActiveSnapshotShowsActivityDetectedBeforeWaveSystem(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
