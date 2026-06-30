@@ -247,13 +247,14 @@ func (m Model) firstBulletRow() int {
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "q", "ctrl+c":
+	case "q", "Q", "ctrl+c":
 		return m, tea.Quit
-	case "left", "h", "a":
+	case "left", "h", "a", "A":
 		m.playerCol = clampInt(m.playerCol-1, 1, m.boardWidth()-2)
-	case "right", "l", "d":
+	case "right", "l", "d", "D":
 		m.playerCol = clampInt(m.playerCol+1, 1, m.boardWidth()-2)
 	case " ":
+		m.bullets = append(m.bullets, bullet{row: float64(m.playerRow() - 1), col: m.playerCol})
 		return m, nil
 	case "enter":
 		if m.titleVisible {
@@ -261,7 +262,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, nil
-	case "p", "esc":
+	case "p", "P", "esc":
 		m.paused = !m.paused
 	}
 	return m, nil

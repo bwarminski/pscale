@@ -469,7 +469,7 @@ func TestMinimumTallTitleViewUsesCompactTitleAndShowsPlayer(t *testing.T) {
 	c.Assert(view, qt.Not(qt.Contains), "██████╗ ██╗   ██╗███████╗██████╗ ██╗   ██╗")
 }
 
-func TestCruiseHUDOmitsCombatLabelsAndFireDoesNotCreateBullets(t *testing.T) {
+func TestCruiseHUDOmitsCombatLabelsAndSpaceCreatesLocalBullets(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
@@ -483,7 +483,9 @@ func TestCruiseHUDOmitsCombatLabelsAndFireDoesNotCreateBullets(t *testing.T) {
 	space := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
 	enter := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEnter})
 
-	c.Assert(space.bulletCount(), qt.Equals, 0)
+	c.Assert(space.bulletCount(), qt.Equals, 1)
+	c.Assert(space.score, qt.Equals, 0)
+	c.Assert(space.enemies, qt.HasLen, 0)
 	c.Assert(enter.bulletCount(), qt.Equals, 0)
 }
 
@@ -699,9 +701,11 @@ func TestModelMovementAliasesMovePlayer(t *testing.T) {
 		{name: "left arrow", key: tea.KeyMsg{Type: tea.KeyLeft}, wantDelta: -1},
 		{name: "h", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("h")}, wantDelta: -1},
 		{name: "a", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")}, wantDelta: -1},
+		{name: "A", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("A")}, wantDelta: -1},
 		{name: "right arrow", key: tea.KeyMsg{Type: tea.KeyRight}, wantDelta: 1},
 		{name: "l", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")}, wantDelta: 1},
 		{name: "d", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")}, wantDelta: 1},
+		{name: "D", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("D")}, wantDelta: 1},
 	}
 
 	for _, tt := range tests {
@@ -732,7 +736,7 @@ func TestModelMovementStaysWithinBoard(t *testing.T) {
 	c.Assert(model.playerColumn(), qt.Equals, model.boardWidth()-2)
 }
 
-func TestModelFireKeysDoNotCreateBulletsInCruise(t *testing.T) {
+func TestModelSpaceCreatesLocalBulletsInCruise(t *testing.T) {
 	c := qt.New(t)
 	model := newTestModel(t, 40, 16)
 	model.titleVisible = false
@@ -740,7 +744,10 @@ func TestModelFireKeysDoNotCreateBulletsInCruise(t *testing.T) {
 	space := updateKey(t, model, tea.KeyMsg{Type: tea.KeySpace})
 	enter := updateKey(t, model, tea.KeyMsg{Type: tea.KeyEnter})
 
-	c.Assert(space.bulletCount(), qt.Equals, 0)
+	c.Assert(space.bulletCount(), qt.Equals, 1)
+	c.Assert(space.firstBulletRow(), qt.Equals, model.playerRow()-1)
+	c.Assert(space.score, qt.Equals, 0)
+	c.Assert(space.enemies, qt.HasLen, 0)
 	c.Assert(enter.bulletCount(), qt.Equals, 0)
 }
 
@@ -784,6 +791,7 @@ func TestModelPauseKeysTogglePause(t *testing.T) {
 	}{
 		{name: "esc", key: tea.KeyMsg{Type: tea.KeyEsc}},
 		{name: "p", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")}},
+		{name: "P", key: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("P")}},
 	}
 
 	for _, tt := range tests {
@@ -796,6 +804,23 @@ func TestModelPauseKeysTogglePause(t *testing.T) {
 
 			c.Assert(paused.paused, qt.IsTrue)
 			c.Assert(resumed.paused, qt.IsFalse)
+		})
+	}
+}
+
+func TestModelQuitKeysReturnQuitCommand(t *testing.T) {
+	for _, key := range []tea.KeyMsg{
+		{Type: tea.KeyRunes, Runes: []rune("q")},
+		{Type: tea.KeyRunes, Runes: []rune("Q")},
+		{Type: tea.KeyCtrlC},
+	} {
+		t.Run(key.String(), func(t *testing.T) {
+			c := qt.New(t)
+			model := newTestModel(t, 40, 16)
+
+			_, cmd := model.Update(key)
+
+			c.Assert(cmd, qt.IsNotNil)
 		})
 	}
 }
@@ -892,6 +917,7 @@ func TestViewUsesANSIStyleAndStrippedOutputStaysMeaningful(t *testing.T) {
 	forceUnicodeForTest(t)
 	defer setANSI256ForTest()()
 	updated := newTestModelWithTarget(t, Target{Database: "db-specialist", Branch: "main"}, 80, 24)
+	updated = updateKey(t, updated, tea.KeyMsg{Type: tea.KeyEnter})
 	updated = updateKey(t, updated, tea.KeyMsg{Type: tea.KeySpace})
 	glyphs := defaultGlyphSet()
 
@@ -905,7 +931,7 @@ func TestViewUsesANSIStyleAndStrippedOutputStaysMeaningful(t *testing.T) {
 	c.Assert(stripped, qt.Not(qt.Contains), "SCORE")
 	c.Assert(stripped, qt.Not(qt.Contains), "FIRE")
 	c.Assert(stripped, qt.Contains, glyphs.Player)
-	c.Assert(stripped, qt.Not(qt.Contains), glyphs.Bullet)
+	c.Assert(stripped, qt.Contains, glyphs.Bullet)
 }
 
 func TestCoreGlyphsAreOneCellWide(t *testing.T) {

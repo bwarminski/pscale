@@ -278,6 +278,11 @@ func (r renderer) cell(m Model, row, col, width, height int) string {
 			return r.styles.Enemy.Render(r.glyphs.EnemyBasic)
 		}
 	}
+	for _, bullet := range m.bullets {
+		if int(bullet.row) == row && bullet.col == col {
+			return r.styles.Bullet.Render(r.glyphs.Bullet)
+		}
+	}
 	star := r.star(m, row, col, width, height)
 	switch star {
 	case brightStar:
