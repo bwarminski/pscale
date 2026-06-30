@@ -373,12 +373,9 @@ func (r renderer) star(m Model, row, col, width, height int) starKind {
 	if v%59 != 0 {
 		return noStar
 	}
-	phase := starSparkleBucket(m.frameBucket)
-	localPhase := int((v / 59) % 13)
-	if (phase+localPhase)%7 == 0 {
-		return noStar
-	}
-	if (phase+localPhase)%11 == 0 {
+	cycle := 11 + int((v>>8)%17)
+	localPhase := int((v >> 16) % uint32(cycle))
+	if (starSparkleBucket(m.frameBucket)+localPhase)%cycle == 0 {
 		return brightStar
 	}
 	return dimStar

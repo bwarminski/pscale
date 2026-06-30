@@ -540,11 +540,13 @@ func TestCruiseStarfieldTwinklesPerStarWithoutGlobalFlicker(t *testing.T) {
 	before := starCells(stripANSI(model.View()))
 	after := starCells(stripANSI(twinkled.View()))
 
-	changed := changedStarPresence(before, after)
+	presenceChanged := changedStarPresence(before, after)
+	glyphChanged := changedStarGlyphs(before, after)
 	visible := len(before) + len(after)
 
-	c.Assert(changed > 0, qt.IsTrue, qt.Commentf("changed=%d", changed))
-	c.Assert(changed < visible/2, qt.IsTrue, qt.Commentf("changed=%d visible=%d", changed, visible))
+	c.Assert(presenceChanged, qt.Equals, 0)
+	c.Assert(glyphChanged > 0, qt.IsTrue, qt.Commentf("changed=%d", glyphChanged))
+	c.Assert(glyphChanged < visible/2, qt.IsTrue, qt.Commentf("changed=%d visible=%d", glyphChanged, visible))
 }
 
 func TestCruiseStarfieldDensityStaysQuiet(t *testing.T) {
@@ -584,6 +586,16 @@ func changedStarPresence(before, after map[string]string) int {
 	}
 	for key := range after {
 		if _, ok := before[key]; !ok {
+			changed++
+		}
+	}
+	return changed
+}
+
+func changedStarGlyphs(before, after map[string]string) int {
+	changed := 0
+	for key, beforeGlyph := range before {
+		if afterGlyph, ok := after[key]; ok && afterGlyph != beforeGlyph {
 			changed++
 		}
 	}
