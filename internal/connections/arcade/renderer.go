@@ -14,6 +14,7 @@ type GlyphSet struct {
 	PlayerThrust     string
 	EnemyBasic       string
 	Bullet           string
+	Explosion        string
 	TitleLine1       string
 	TitleLine2       string
 	TitleLine3       string
@@ -33,6 +34,7 @@ func (g GlyphSet) all() []string {
 		g.PlayerThrust,
 		g.EnemyBasic,
 		g.Bullet,
+		g.Explosion,
 		g.StarDim,
 		g.StarBright,
 		g.FrameHorizontal,
@@ -100,13 +102,16 @@ type messageLayout struct {
 }
 
 type renderContext struct {
-	width   int
-	height  int
-	title   titleLayout
-	message messageLayout
-	enemies map[point]struct{}
-	bullets map[point]struct{}
-	stars   map[point]starKind
+	width         int
+	height        int
+	title         titleLayout
+	message       messageLayout
+	playerSprites map[point]string
+	combatSprites map[point]string
+	effects       map[point]struct{}
+	enemies       map[point]struct{}
+	bullets       map[point]struct{}
+	stars         map[point]starKind
 }
 
 const (
@@ -132,6 +137,7 @@ func defaultGlyphSet() GlyphSet {
 		PlayerThrust:     "╵",
 		EnemyBasic:       "◆",
 		Bullet:           "•",
+		Explosion:        "✦",
 		TitleLine1:       "QUERY BLAST",
 		TitleLine2:       "LIVE DATABASE ARCADE",
 		TitleLine3:       "PRESS ENTER TO START",
@@ -152,6 +158,7 @@ func asciiGlyphSet() GlyphSet {
 		PlayerThrust:     "|",
 		EnemyBasic:       "W",
 		Bullet:           "|",
+		Explosion:        "*",
 		TitleLine1:       "QUERY BLAST",
 		TitleLine2:       "LIVE DATABASE ARCADE",
 		TitleLine3:       "PRESS ENTER TO START",
@@ -215,19 +222,32 @@ func (r renderer) headerLines(m Model) []string {
 		}
 	}
 
-	return []string{
-		fitStyledLine(strings.Join([]string{
-			r.styles.HUDValue.Render(fmt.Sprintf("%-14s", target)),
-			r.styles.HUDValue.Render(fmt.Sprintf("%-10s", branch)),
-			r.styles.Safety.Render("READ-ONLY"),
-			statusStyle.Render(status),
-		}, "  "), width),
-		fitStyledLine(strings.Join([]string{
+	line1 := []string{
+		r.styles.HUDValue.Render(fmt.Sprintf("%-14s", target)),
+		r.styles.HUDValue.Render(fmt.Sprintf("%-10s", branch)),
+		r.styles.Safety.Render("READ-ONLY"),
+		statusStyle.Render(status),
+	}
+	line2 := []string{
+		r.styles.HUDLabel.Render(connectionHUDText(m, true)),
+		r.styles.HUDLabel.Render("A/D MOVE"),
+		r.styles.HUDLabel.Render("ESC PAUSE"),
+		r.styles.HUDLabel.Render("Q QUIT"),
+	}
+	if combatActive(m) {
+		line1 = append(line1, r.styles.Score.Render(fmt.Sprintf("SCORE %06d", m.score)))
+		line2 = []string{
 			r.styles.HUDLabel.Render(connectionHUDText(m, true)),
 			r.styles.HUDLabel.Render("A/D MOVE"),
+			r.styles.HUDLabel.Render("SPACE FIRE"),
 			r.styles.HUDLabel.Render("ESC PAUSE"),
 			r.styles.HUDLabel.Render("Q QUIT"),
-		}, "   "), width),
+		}
+	}
+
+	return []string{
+		fitStyledLine(strings.Join(line1, "  "), width),
+		fitStyledLine(strings.Join(line2, "   "), width),
 	}
 }
 
@@ -296,13 +316,45 @@ func (r renderer) frameLine(left, right string, width int) string {
 
 func (r renderer) newRenderContext(m Model, width, height int) renderContext {
 	ctx := renderContext{
-		width:   width,
-		height:  height,
-		title:   r.newTitleLayout(m, width, height),
-		message: r.newMessageLayout(m, width, height),
-		enemies: make(map[point]struct{}, len(m.enemies)),
-		bullets: make(map[point]struct{}, len(m.bullets)),
-		stars:   make(map[point]starKind, len(m.cruiseStars)),
+		width:         width,
+		height:        height,
+		title:         r.newTitleLayout(m, width, height),
+		message:       r.newMessageLayout(m, width, height),
+		playerSprites: make(map[point]string),
+		combatSprites: make(map[point]string),
+		effects:       make(map[point]struct{}, len(m.effects)),
+		enemies:       make(map[point]struct{}, len(m.enemies)),
+		bullets:       make(map[point]struct{}, len(m.bullets)),
+		stars:         make(map[point]starKind, len(m.cruiseStars)),
+	}
+	player := playerSpriteFor(spriteTierForBoard(width, height))
+	for rowOffset, spriteRow := range r.spriteRows(player) {
+		for colOffset, cell := range []rune(spriteRow) {
+			if string(cell) == spriteTransparentCell {
+				continue
+			}
+			ctx.playerSprites[point{
+				row: playerTopRow(m, player) + rowOffset,
+				col: m.playerCol + colOffset,
+			}] = string(cell)
+		}
+	}
+	for _, enemy := range m.combatEnemies {
+		spec := enemySpriteFor(enemy.Class, spriteTierForBoard(width, height))
+		for rowOffset, spriteRow := range r.spriteRows(spec) {
+			for colOffset, cell := range []rune(spriteRow) {
+				if string(cell) == spriteTransparentCell {
+					continue
+				}
+				ctx.combatSprites[point{
+					row: enemy.Row + rowOffset,
+					col: enemy.Col + colOffset,
+				}] = string(cell)
+			}
+		}
+	}
+	for _, effect := range m.effects {
+		ctx.effects[point{row: effect.Row, col: effect.Col}] = struct{}{}
 	}
 	for _, enemy := range m.enemies {
 		ctx.enemies[point{row: enemy.row, col: enemy.col}] = struct{}{}
@@ -330,10 +382,16 @@ func (r renderer) cell(m Model, ctx renderContext, row, col int) string {
 	if messageCell, ok := r.quietMessageCell(ctx, row, col); ok {
 		return messageCell
 	}
-	if inBounds(row, col, ctx.width, ctx.height) && row == m.playerRow() && col == m.playerCol {
-		return r.styles.Player.Render(r.glyphs.Player)
-	}
 	p := point{row: row, col: col}
+	if playerCell, ok := ctx.playerSprites[p]; ok {
+		return r.styles.Player.Render(playerCell)
+	}
+	if _, ok := ctx.effects[p]; ok {
+		return r.styles.Score.Render(r.glyphs.Explosion)
+	}
+	if spriteCell, ok := ctx.combatSprites[p]; ok {
+		return r.styles.Enemy.Render(spriteCell)
+	}
 	if _, ok := ctx.enemies[p]; ok {
 		return r.styles.Enemy.Render(r.glyphs.EnemyBasic)
 	}
@@ -428,13 +486,14 @@ func (r renderer) titleTop(width, height int) int {
 
 func (r renderer) marqueeTitleTop(width, height int) int {
 	centered := maxInt(2, height/3-1)
-	lastSafeTop := r.lastSafeMarqueeTitleTop(height)
+	lastSafeTop := r.lastSafeMarqueeTitleTop(width, height)
 	return minInt(centered, lastSafeTop)
 }
 
-func (r renderer) lastSafeMarqueeTitleTop(height int) int {
+func (r renderer) lastSafeMarqueeTitleTop(width, height int) int {
 	playerRow := height - 2
-	return playerRow - marqueeTitlePlayerGapRows - 1 - marqueeTitleMaxOffset
+	playerHeight := playerSpriteFor(spriteTierForBoard(width, height)).Height
+	return playerRow - (playerHeight - 1) - marqueeTitlePlayerGapRows - 1 - marqueeTitleMaxOffset
 }
 
 func (r renderer) titleRows(width, height int) []titleRow {
@@ -464,7 +523,7 @@ func (r renderer) titleRows(width, height int) []titleRow {
 }
 
 func (r renderer) usesMarqueeTitle(width, height int) bool {
-	return !r.ascii && width >= 72 && r.lastSafeMarqueeTitleTop(height) >= 2
+	return !r.ascii && width >= 72 && r.lastSafeMarqueeTitleTop(width, height) >= 2
 }
 
 type starKind int
@@ -486,6 +545,21 @@ func (ctx renderContext) star(m Model, p point) starKind {
 		return star
 	}
 	return noStar
+}
+
+func (r renderer) spriteRows(spec spriteSpec) []string {
+	if r.ascii && len(spec.ASCII) > 0 {
+		return spec.ASCII
+	}
+	return spec.Rows
+}
+
+func combatActive(m Model) bool {
+	return len(m.combatEnemies) > 0 || m.score > 0 || len(m.effects) > 0
+}
+
+func playerTopRow(m Model, spec spriteSpec) int {
+	return m.playerRow() - spec.Height + 1
 }
 
 func minInt(a, b int) int {

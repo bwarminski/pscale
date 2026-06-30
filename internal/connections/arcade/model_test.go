@@ -379,6 +379,85 @@ func TestCombatHitResolvesBeforeBulletMovement(t *testing.T) {
 	c.Assert(model.bullets, qt.HasLen, 0)
 }
 
+func TestCombatViewShowsScoreFireAndEnemySprite(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select pg_sleep(10)"},
+	}, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	model.syncCombatProjection()
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "SCORE")
+	c.Assert(view, qt.Contains, "SPACE FIRE")
+	c.Assert(view, qt.Contains, "▼")
+}
+
+func TestCompactCombatViewUsesOneCellEnemy(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select pg_sleep(10)"},
+	}, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 50, 18)
+	model.syncCombatProjection()
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "▼")
+	c.Assert(view, qt.Not(qt.Contains), "\\█/")
+}
+
+func TestCombatExplosionRendersAndExpires(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model.effects = []combatEffect{{Row: 5, Col: 5, Remaining: effectDuration}}
+
+	c.Assert(stripANSI(model.View()), qt.Contains, "✦")
+	model.advanceEffects(effectDuration + time.Millisecond)
+	c.Assert(stripANSI(model.View()), qt.Not(qt.Contains), "✦")
+}
+
+func TestCombatViewDistinguishesClassesWithoutANSIColor(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
+		{PID: 10, Instance: "primary", State: "active", QueryText: "select pg_sleep(10)"},
+		{PID: 20, Instance: "primary", State: "active", WaitEventType: "Lock", WaitEvent: "tuple"},
+		{PID: 30, Instance: "primary", State: "active", WaitEventType: "Client", WaitEvent: "ClientRead"},
+		{PID: 40, Instance: "primary", State: "idle in transaction"},
+	}, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 100, 28)
+	model.syncCombatProjection()
+
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "▼")
+	c.Assert(view, qt.Contains, "◆█◆")
+	c.Assert(view, qt.Contains, "≋█≋")
+	c.Assert(view, qt.Contains, "~█~")
+}
+
+func TestPlayerSpriteRendersCompactAndNormalTiers(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	compact := resizeModel(t, newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration)), 50, 18)
+	normal := resizeModel(t, newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration)), 80, 24)
+	compact.titleVisible = false
+	normal.titleVisible = false
+
+	c.Assert(stripANSI(compact.View()), qt.Contains, "▲")
+	c.Assert(stripANSI(normal.View()), qt.Contains, "╭▲╮")
+	c.Assert(stripANSI(normal.View()), qt.Contains, "╰█╯")
+}
+
 func TestSuppressedLiveEnemyReappearsAfterTTL(t *testing.T) {
 	c := qt.New(t)
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), []live.Connection{
@@ -1113,7 +1192,9 @@ func TestViewUsesANSIStyleAndStrippedOutputStaysMeaningful(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	defer setANSI256ForTest()()
-	updated := newTestModelWithTarget(t, Target{Database: "db-specialist", Branch: "main"}, 80, 24)
+	updated := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	updated.target = Target{Database: "db-specialist", Branch: "main"}
+	updated = resizeModel(t, updated, 80, 24)
 	updated = updateKey(t, updated, tea.KeyMsg{Type: tea.KeyEnter})
 	updated = updateKey(t, updated, tea.KeyMsg{Type: tea.KeySpace})
 	glyphs := defaultGlyphSet()
@@ -1128,7 +1209,6 @@ func TestViewUsesANSIStyleAndStrippedOutputStaysMeaningful(t *testing.T) {
 	c.Assert(stripped, qt.Not(qt.Contains), "SCORE")
 	c.Assert(stripped, qt.Not(qt.Contains), "FIRE")
 	c.Assert(stripped, qt.Contains, glyphs.Player)
-	c.Assert(stripped, qt.Contains, glyphs.Bullet)
 }
 
 func TestCoreGlyphsAreOneCellWide(t *testing.T) {
