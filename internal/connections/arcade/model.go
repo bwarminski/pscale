@@ -296,6 +296,15 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	if m.paused {
+		switch msg.String() {
+		case "q", "Q", "ctrl+c":
+			return m, tea.Quit
+		case "p", "P", "esc":
+			m.paused = false
+		}
+		return m, nil
+	}
 	switch msg.String() {
 	case "q", "Q", "ctrl+c":
 		return m, tea.Quit

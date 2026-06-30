@@ -534,6 +534,56 @@ func TestDebugScenarioKeysRequireDebugMode(t *testing.T) {
 	c.Assert(clearAttempt.suppressedEnemies["debug-1"].Remaining, qt.Equals, enemySuppressionDuration)
 }
 
+func TestPausedGameplayKeysDoNotMutateState(t *testing.T) {
+	c := qt.New(t)
+	baseModel := func() Model {
+		model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration)).WithDebugScenarios(true)
+		model.titleVisible = false
+		model.paused = true
+		model = resizeModel(t, model, 80, 24)
+		model.scenarioEnemies = []scenarioEnemy{{ID: "debug-1", Class: enemyClassLockWait}}
+		model.debugScenarioClass = enemyClassClientWait
+		model.debugScenarioSerial = 1
+		model.syncCombatProjection()
+		return model
+	}
+
+	left := updateKey(t, baseModel(), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+	right := updateKey(t, baseModel(), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	space := updateKey(t, baseModel(), tea.KeyMsg{Type: tea.KeySpace})
+	spawn := updateKey(t, baseModel(), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
+	cycle := updateKey(t, baseModel(), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("]")})
+	clear := updateKey(t, baseModel(), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("0")})
+
+	c.Assert(left.playerCol, qt.Equals, baseModel().playerCol)
+	c.Assert(right.playerCol, qt.Equals, baseModel().playerCol)
+	c.Assert(space.bullets, qt.HasLen, 0)
+	c.Assert(spawn.debugScenarioSerial, qt.Equals, 1)
+	c.Assert(spawn.scenarioEnemies, qt.HasLen, 1)
+	c.Assert(cycle.debugScenarioClass, qt.Equals, enemyClassClientWait)
+	c.Assert(clear.scenarioEnemies, qt.HasLen, 1)
+}
+
+func TestPausedStateStillAllowsQuitAndPauseToggle(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model.paused = true
+	model = resizeModel(t, model, 80, 24)
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	unpaused := updated.(Model)
+	quitModel, quitCmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	quitMsg, ok := commandMsg(t, quitCmd)
+	_, isQuit := quitMsg.(tea.QuitMsg)
+
+	c.Assert(unpaused.paused, qt.IsFalse)
+	c.Assert(quitModel.(Model).paused, qt.IsTrue)
+	c.Assert(ok, qt.IsTrue)
+	c.Assert(isQuit, qt.IsTrue)
+	c.Assert(cmd, qt.IsNil)
+}
+
 func TestDebugScenarioEnemySurvivesFrameAndCanBeHitWithoutLiveActivity(t *testing.T) {
 	c := qt.New(t)
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration)).WithDebugScenarios(true)
