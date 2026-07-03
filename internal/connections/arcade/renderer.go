@@ -118,6 +118,7 @@ type renderContext struct {
 type combatSpriteCell struct {
 	glyph    string
 	colorKey string
+	role     spriteRole
 }
 
 var enemyPalette = []lipgloss.Color{
@@ -368,10 +369,14 @@ func (r renderer) newRenderContext(m Model, width, height int) renderContext {
 				if string(cell) == spriteTransparentCell {
 					continue
 				}
+				role := spriteRoleShell
+				if rowOffset < len(spec.Cells) && colOffset < len(spec.Cells[rowOffset]) {
+					role = spec.Cells[rowOffset][colOffset].Role
+				}
 				ctx.combatSprites[point{
 					row: enemy.Row + rowOffset,
 					col: enemy.Col + colOffset,
-				}] = combatSpriteCell{glyph: string(cell), colorKey: enemy.ColorKey}
+				}] = combatSpriteCell{glyph: string(cell), colorKey: enemy.ColorKey, role: role}
 			}
 		}
 	}
@@ -412,7 +417,7 @@ func (r renderer) cell(m Model, ctx renderContext, row, col int) string {
 		return r.styles.Score.Render(r.glyphs.Explosion)
 	}
 	if spriteCell, ok := ctx.combatSprites[p]; ok {
-		return r.enemyStyle(spriteCell.colorKey).Render(spriteCell.glyph)
+		return r.spriteStyle(spriteCell.colorKey, spriteCell.role).Render(spriteCell.glyph)
 	}
 	if _, ok := ctx.enemies[p]; ok {
 		return r.styles.Enemy.Render(r.glyphs.EnemyBasic)
@@ -431,7 +436,22 @@ func (r renderer) cell(m Model, ctx renderContext, row, col int) string {
 	}
 }
 
-func (r renderer) enemyStyle(colorKey string) lipgloss.Style {
+func (r renderer) spriteStyle(colorKey string, role spriteRole) lipgloss.Style {
+	switch role {
+	case spriteRoleCore:
+		return r.styles.Enemy.Foreground(lipgloss.Color("231"))
+	case spriteRoleAccent:
+		return r.styles.Enemy.Foreground(lipgloss.Color("226"))
+	case spriteRoleDim:
+		return r.styles.Enemy.Foreground(lipgloss.Color("245")).Faint(true)
+	case spriteRoleShell:
+		return r.enemyShellStyle(colorKey)
+	default:
+		return r.enemyShellStyle(colorKey)
+	}
+}
+
+func (r renderer) enemyShellStyle(colorKey string) lipgloss.Style {
 	if colorKey == "" || len(enemyPalette) == 0 {
 		return r.styles.Enemy
 	}

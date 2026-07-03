@@ -572,7 +572,7 @@ func TestCombatViewDistinguishesClassesWithoutANSIColor(t *testing.T) {
 	c.Assert(view, qt.Contains, "~█~")
 }
 
-func TestFingerprintColorRendersDifferentANSIStylesForSameClass(t *testing.T) {
+func TestCombatSpriteUsesMultipleANSIStylesWithinSingleEnemy(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	defer setANSI256ForTest()()
@@ -580,23 +580,33 @@ func TestFingerprintColorRendersDifferentANSIStylesForSameClass(t *testing.T) {
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
 	model.titleVisible = false
 	model = resizeModel(t, model, 80, 24)
-	spec := enemySpriteFor(enemyClassActive, spriteTierForBoard(model.boardWidth(), model.boardHeight()))
+	spec := enemySpriteFor(enemyClassLockWait, spriteTierForBoard(model.boardWidth(), model.boardHeight()))
 	model.combatEnemies = []combatEnemy{
-		{ID: "enemy-a", Class: enemyClassActive, ColorKey: "fingerprint-a", Row: 4, Col: 4, Hitbox: spec.Hitbox},
-		{ID: "enemy-b", Class: enemyClassActive, ColorKey: "fingerprint-b", Row: 4, Col: 12, Hitbox: spec.Hitbox},
+		{ID: "enemy-a", Class: enemyClassLockWait, ColorKey: "fingerprint-a", Row: 4, Col: 4, Hitbox: spec.Hitbox},
 	}
 
 	renderer := newRenderer(rendererOptions{})
-	styleA := renderer.enemyStyle("fingerprint-a").Render("▼")
-	styleB := renderer.enemyStyle("fingerprint-b").Render("▼")
 	view := model.View()
+	shell := renderer.spriteStyle("fingerprint-a", spriteRoleShell).Render("◆")
+	core := renderer.spriteStyle("fingerprint-a", spriteRoleCore).Render("█")
 	stripped := stripANSI(view)
 
-	c.Assert(styleA, qt.Not(qt.Equals), styleB)
-	c.Assert(view, qt.Contains, styleA)
-	c.Assert(view, qt.Contains, styleB)
-	c.Assert(strings.Count(stripped, "▼"), qt.Equals, 2)
-	c.Assert(stripped, qt.Contains, "\\█/")
+	c.Assert(shell, qt.Not(qt.Equals), core)
+	c.Assert(view, qt.Contains, shell)
+	c.Assert(view, qt.Contains, core)
+	c.Assert(stripped, qt.Contains, "◆█◆")
+}
+
+func TestFingerprintColorRendersDifferentShellStylesForSameClass(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	defer setANSI256ForTest()()
+
+	renderer := newRenderer(rendererOptions{})
+	shellA := renderer.spriteStyle("fingerprint-a", spriteRoleShell).Render("▼")
+	shellB := renderer.spriteStyle("fingerprint-b", spriteRoleShell).Render("▼")
+
+	c.Assert(shellA, qt.Not(qt.Equals), shellB)
 }
 
 func TestPlayerSpriteRendersCompactAndNormalTiers(t *testing.T) {
@@ -1563,6 +1573,40 @@ func TestSpriteRowsUseSingleCellGlyphs(t *testing.T) {
 			assertSpriteRowsUseSingleCellGlyphs(c, enemySpriteFor(class, tier))
 		}
 	}
+}
+
+func TestNormalEnemySpritesUsePerCellColorRoles(t *testing.T) {
+	c := qt.New(t)
+
+	for _, class := range []enemyClass{
+		enemyClassActive,
+		enemyClassBlocked,
+		enemyClassBlocker,
+		enemyClassIdleTransaction,
+		enemyClassLockWait,
+		enemyClassClientWait,
+		enemyClassIOWait,
+		enemyClassInternalWait,
+		enemyClassUnknown,
+	} {
+		spec := enemySpriteFor(class, spriteTierNormal)
+		roles := spriteRoles(spec.Cells)
+
+		c.Assert(roles[spriteRoleCore], qt.Equals, true, qt.Commentf("%s has no core/body role", class))
+		c.Assert(roles[spriteRoleShell], qt.Equals, true, qt.Commentf("%s has no fingerprint shell role", class))
+	}
+}
+
+func spriteRoles(cells [][]spriteCellSpec) map[spriteRole]bool {
+	roles := make(map[spriteRole]bool)
+	for _, row := range cells {
+		for _, cell := range row {
+			if cell.Glyph != spriteTransparentCell {
+				roles[cell.Role] = true
+			}
+		}
+	}
+	return roles
 }
 
 func assertSpriteRowsUseSingleCellGlyphs(c *qt.C, spec spriteSpec) {

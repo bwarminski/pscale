@@ -23,10 +23,25 @@ type spritePoint struct {
 	Col int
 }
 
+type spriteRole string
+
+const (
+	spriteRoleShell  spriteRole = "shell"
+	spriteRoleCore   spriteRole = "core"
+	spriteRoleAccent spriteRole = "accent"
+	spriteRoleDim    spriteRole = "dim"
+)
+
+type spriteCellSpec struct {
+	Glyph string
+	Role  spriteRole
+}
+
 type spriteSpec struct {
 	ID     string
 	Tier   spriteTier
 	Rows   []string
+	Cells  [][]spriteCellSpec
 	Width  int
 	Height int
 	Hitbox rect
@@ -92,25 +107,85 @@ func spriteSpecForEnemyCompact(class enemyClass) spriteSpec {
 func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 	switch class {
 	case enemyClassActive:
-		return spriteWithASCII("enemy-active-normal", spriteTierNormal, []string{"\\█/", " ▼ "}, []string{"/#/", " V "})
+		return spriteWithRoles("enemy-active-normal", spriteTierNormal,
+			[]string{"\\█/", " ▼ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+			},
+			[]string{"/#/", " V "})
 	case enemyClassBlocked:
-		return spriteWithASCII("enemy-blocked-normal", spriteTierNormal, []string{" ◦ ", "/█\\"}, []string{" o ", "/#\\"})
+		return spriteWithRoles("enemy-blocked-normal", spriteTierNormal,
+			[]string{" ◦ ", "/█\\"},
+			[][]spriteRole{
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+			},
+			[]string{" o ", "/#\\"})
 	case enemyClassBlocker:
-		return spriteWithASCII("enemy-blocker-normal", spriteTierNormal, []string{"╔█╗", "╚╩╝"}, []string{"/#\\", "\\#/"})
+		return spriteWithRoles("enemy-blocker-normal", spriteTierNormal,
+			[]string{"╔█╗", "╚╩╝"},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleAccent, spriteRoleShell},
+			},
+			[]string{"/#\\", "\\#/"})
 	case enemyClassIdleTransaction:
-		return spriteWithASCII("enemy-idle-normal", spriteTierNormal, []string{"~█~", " ╨ "}, []string{"~#~", " U "})
+		return spriteWithRoles("enemy-idle-normal", spriteTierNormal,
+			[]string{"~█~", " ╨ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+			},
+			[]string{"~#~", " U "})
 	case enemyClassLockWait:
-		return spriteWithASCII("enemy-lock-normal", spriteTierNormal, []string{"◆█◆", "╱█╲"}, []string{"*#*", "/#\\"})
+		return spriteWithRoles("enemy-lock-normal", spriteTierNormal,
+			[]string{"◆█◆", "╱█╲"},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleAccent, spriteRoleCore, spriteRoleAccent},
+			},
+			[]string{"*#*", "/#\\"})
 	case enemyClassClientWait:
-		return spriteWithASCII("enemy-client-normal", spriteTierNormal, []string{"≋█≋", " ╨ "}, []string{"-#-", " U "})
+		return spriteWithRoles("enemy-client-normal", spriteTierNormal,
+			[]string{"≋█≋", " ╨ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+			},
+			[]string{"-#-", " U "})
 	case enemyClassIOWait:
-		return spriteWithASCII("enemy-io-normal", spriteTierNormal, []string{"◜█◝", "◟═◞"}, []string{"@#@", "/=#"})
+		return spriteWithRoles("enemy-io-normal", spriteTierNormal,
+			[]string{"◜█◝", "◟═◞"},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleAccent, spriteRoleShell},
+			},
+			[]string{"@#@", "/=#"})
 	case enemyClassInternalWait:
-		return spriteWithASCII("enemy-internal-normal", spriteTierNormal, []string{"╳█╳", "╱╲ "}, []string{"x#x", "/\\ "})
+		return spriteWithRoles("enemy-internal-normal", spriteTierNormal,
+			[]string{"╳█╳", "╱╲ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleAccent, spriteRoleShell, spriteRoleDim},
+			},
+			[]string{"x#x", "/\\ "})
 	case enemyClassUnknown:
-		return spriteWithASCII("enemy-unknown-normal", spriteTierNormal, []string{"░█░", " ╨ "}, []string{"=#=", " U "})
+		return spriteWithRoles("enemy-unknown-normal", spriteTierNormal,
+			[]string{"░█░", " ╨ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+			},
+			[]string{"=#=", " U "})
 	default:
-		return spriteWithASCII("enemy-unknown-normal", spriteTierNormal, []string{"░█░", " ╨ "}, []string{"=#=", " U "})
+		return spriteWithRoles("enemy-unknown-normal", spriteTierNormal,
+			[]string{"░█░", " ╨ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+			},
+			[]string{"=#=", " U "})
 	}
 }
 
@@ -132,25 +207,56 @@ func compactSprite(id string, tier spriteTier, rows []string, ascii []string) sp
 }
 
 func spriteWithASCII(id string, tier spriteTier, rows []string, ascii []string) spriteSpec {
+	width := maxRuneLen(rows...)
 	return spriteSpec{
 		ID:     id,
 		Tier:   tier,
 		Rows:   rows,
-		Width:  maxRuneLen(rows...),
+		Cells:  spriteCellsFromRows(rows, spriteRoleShell),
+		Width:  width,
 		Height: len(rows),
 		Hitbox: rect{
 			Row:    0,
 			Col:    0,
-			Width:  maxRuneLen(rows...),
+			Width:  width,
 			Height: len(rows),
 		},
 		Origin: spritePoint{},
 		Muzzle: spritePoint{
 			Row: 0,
-			Col: maxRuneLen(rows...) / 2,
+			Col: width / 2,
 		},
 		ASCII: ascii,
 	}
+}
+
+func spriteCellsFromRows(rows []string, fallback spriteRole) [][]spriteCellSpec {
+	cells := make([][]spriteCellSpec, 0, len(rows))
+	for _, row := range rows {
+		runes := []rune(row)
+		cellRow := make([]spriteCellSpec, 0, len(runes))
+		for _, cell := range runes {
+			role := fallback
+			if string(cell) == spriteTransparentCell {
+				role = spriteRoleDim
+			}
+			cellRow = append(cellRow, spriteCellSpec{Glyph: string(cell), Role: role})
+		}
+		cells = append(cells, cellRow)
+	}
+	return cells
+}
+
+func spriteWithRoles(id string, tier spriteTier, rows []string, roles [][]spriteRole, ascii []string) spriteSpec {
+	spec := spriteWithASCII(id, tier, rows, ascii)
+	for rowIndex := range spec.Cells {
+		for colIndex := range spec.Cells[rowIndex] {
+			if rowIndex < len(roles) && colIndex < len(roles[rowIndex]) {
+				spec.Cells[rowIndex][colIndex].Role = roles[rowIndex][colIndex]
+			}
+		}
+	}
+	return spec
 }
 
 func maxRuneLen(rows ...string) int {
