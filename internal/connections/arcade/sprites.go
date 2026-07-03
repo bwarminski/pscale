@@ -38,16 +38,18 @@ type spriteCellSpec struct {
 }
 
 type spriteSpec struct {
-	ID     string
-	Tier   spriteTier
-	Rows   []string
-	Cells  [][]spriteCellSpec
-	Width  int
-	Height int
-	Hitbox rect
-	Origin spritePoint
-	Muzzle spritePoint
-	ASCII  []string
+	ID             string
+	Tier           spriteTier
+	Rows           []string
+	Cells          [][]spriteCellSpec
+	AlternateRows  []string
+	AlternateCells [][]spriteCellSpec
+	Width          int
+	Height         int
+	Hitbox         rect
+	Origin         spritePoint
+	Muzzle         spritePoint
+	ASCII          []string
 }
 
 func spriteTierForBoard(width int, height int) spriteTier {
@@ -107,13 +109,19 @@ func spriteSpecForEnemyCompact(class enemyClass) spriteSpec {
 func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 	switch class {
 	case enemyClassActive:
-		return spriteWithRoles("enemy-active-normal", spriteTierNormal,
+		spec := spriteWithRoles("enemy-active-normal", spriteTierNormal,
 			[]string{"\\█/", " ▼ "},
 			[][]spriteRole{
 				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			},
 			[]string{"/#/", " V "})
+		return spriteWithAlternate(spec,
+			[]string{"<█>", " ▼ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+			})
 	case enemyClassBlocked:
 		return spriteWithRoles("enemy-blocked-normal", spriteTierNormal,
 			[]string{" ◦ ", "/█\\"},
@@ -253,6 +261,19 @@ func spriteWithRoles(id string, tier spriteTier, rows []string, roles [][]sprite
 		for colIndex := range spec.Cells[rowIndex] {
 			if rowIndex < len(roles) && colIndex < len(roles[rowIndex]) {
 				spec.Cells[rowIndex][colIndex].Role = roles[rowIndex][colIndex]
+			}
+		}
+	}
+	return spec
+}
+
+func spriteWithAlternate(spec spriteSpec, rows []string, roles [][]spriteRole) spriteSpec {
+	spec.AlternateRows = rows
+	spec.AlternateCells = spriteCellsFromRows(rows, spriteRoleShell)
+	for rowIndex := range spec.AlternateCells {
+		for colIndex := range spec.AlternateCells[rowIndex] {
+			if rowIndex < len(roles) && colIndex < len(roles[rowIndex]) {
+				spec.AlternateCells[rowIndex][colIndex].Role = roles[rowIndex][colIndex]
 			}
 		}
 	}

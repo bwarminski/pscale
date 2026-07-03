@@ -627,6 +627,48 @@ func TestCombatViewDistinguishesClassesWithoutANSIColor(t *testing.T) {
 	c.Assert(view, qt.Contains, "~█~")
 }
 
+func TestEnemySpritePulseChangesRenderedFrameWithoutChangingHitbox(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	spec := enemySpriteFor(enemyClassActive, spriteTierForBoard(model.boardWidth(), model.boardHeight()))
+	model.combatEnemies = []combatEnemy{
+		{ID: "enemy-a", Class: enemyClassActive, ColorKey: "fingerprint-a", Row: 4, Col: 4, Hitbox: spec.Hitbox},
+	}
+
+	first := model
+	first.frameBucket = 0
+	second := model
+	second.frameBucket = 10
+
+	firstView := stripANSI(first.View())
+	secondView := stripANSI(second.View())
+
+	c.Assert(firstView, qt.Contains, "\\█/")
+	c.Assert(secondView, qt.Contains, "<█>")
+	c.Assert(enemySpriteFor(enemyClassActive, spriteTierNormal).Hitbox, qt.DeepEquals, spec.Hitbox)
+}
+
+func TestEnemySpritePulseDoesNotMismatchASCIIFallback(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+	spec := enemySpriteFor(enemyClassActive, spriteTierForBoard(model.boardWidth(), model.boardHeight()))
+	model.combatEnemies = []combatEnemy{
+		{ID: "enemy-a", Class: enemyClassActive, ColorKey: "fingerprint-a", Row: 4, Col: 4, Hitbox: spec.Hitbox},
+	}
+	model.frameBucket = 10
+
+	view := stripANSI(newRenderer(rendererOptions{ASCII: true}).render(model))
+
+	c.Assert(view, qt.Contains, "/#/")
+	c.Assert(view, qt.Contains, " V ")
+	c.Assert(view, qt.Not(qt.Contains), "<█>")
+}
+
 func TestCombatSpriteUsesMultipleANSIStylesWithinSingleEnemy(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
@@ -1671,6 +1713,21 @@ func assertSpriteRowsUseSingleCellGlyphs(c *qt.C, spec spriteSpec) {
 				continue
 			}
 			c.Assert(lipgloss.Width(cell), qt.Equals, 1, qt.Commentf("%s %s %q", spec.ID, spec.Tier, cell))
+		}
+	}
+	if len(spec.AlternateRows) == 0 {
+		return
+	}
+	c.Assert(spec.AlternateRows, qt.HasLen, len(spec.Rows), qt.Commentf("%s %s alternate row count", spec.ID, spec.Tier))
+	c.Assert(spec.AlternateCells, qt.HasLen, len(spec.AlternateRows), qt.Commentf("%s %s alternate cell row count", spec.ID, spec.Tier))
+	for rowIndex, row := range spec.AlternateRows {
+		c.Assert(lipgloss.Width(row), qt.Equals, spec.Width, qt.Commentf("%s %s alternate row %d width", spec.ID, spec.Tier, rowIndex))
+		c.Assert(spec.AlternateCells[rowIndex], qt.HasLen, len([]rune(row)), qt.Commentf("%s %s alternate row %d cells", spec.ID, spec.Tier, rowIndex))
+		for _, cell := range strings.Split(row, "") {
+			if cell == spriteTransparentCell {
+				continue
+			}
+			c.Assert(lipgloss.Width(cell), qt.Equals, 1, qt.Commentf("%s %s alternate %q", spec.ID, spec.Tier, cell))
 		}
 	}
 }

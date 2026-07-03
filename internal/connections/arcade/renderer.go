@@ -369,14 +369,15 @@ func (r renderer) newRenderContext(m Model, width, height int) renderContext {
 	}
 	for _, enemy := range m.combatEnemies {
 		spec := enemySpriteFor(enemy.Class, spriteTierForBoard(width, height))
-		for rowOffset, spriteRow := range r.spriteRows(spec) {
+		rows, cells := renderedSpriteCells(spec, m.frameBucket, r.ascii)
+		for rowOffset, spriteRow := range rows {
 			for colOffset, cell := range []rune(spriteRow) {
 				if string(cell) == spriteTransparentCell {
 					continue
 				}
 				role := spriteRoleShell
-				if rowOffset < len(spec.Cells) && colOffset < len(spec.Cells[rowOffset]) {
-					role = spec.Cells[rowOffset][colOffset].Role
+				if rowOffset < len(cells) && colOffset < len(cells[rowOffset]) {
+					role = cells[rowOffset][colOffset].Role
 				}
 				ctx.combatSprites[point{
 					row: enemy.Row + rowOffset,
@@ -641,6 +642,16 @@ func (r renderer) spriteRows(spec spriteSpec) []string {
 		return spec.ASCII
 	}
 	return spec.Rows
+}
+
+func renderedSpriteCells(spec spriteSpec, frameBucket int, ascii bool) ([]string, [][]spriteCellSpec) {
+	if ascii && len(spec.ASCII) > 0 {
+		return spec.ASCII, spriteCellsFromRows(spec.ASCII, spriteRoleShell)
+	}
+	if len(spec.AlternateRows) > 0 && (frameBucket/8)%2 == 1 {
+		return spec.AlternateRows, spec.AlternateCells
+	}
+	return spec.Rows, spec.Cells
 }
 
 func combatActive(m Model) bool {
