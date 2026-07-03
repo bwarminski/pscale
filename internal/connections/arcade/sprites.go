@@ -122,8 +122,8 @@ func playerSpriteNormal() spriteSpec {
 	return spriteWithASCII(
 		"player-normal",
 		spriteTierNormal,
-		[]string{"╭▲╮", "╰█╯", "╨╨ "},
-		[]string{"/A\\", "<#>", "|| "},
+		[]string{" ▲ ", "/█\\"},
+		[]string{" A ", "/|\\"},
 	)
 }
 

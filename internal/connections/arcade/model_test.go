@@ -607,10 +607,26 @@ func TestPlayerSpriteRendersCompactAndNormalTiers(t *testing.T) {
 	compact.titleVisible = false
 	normal.titleVisible = false
 
-	c.Assert(stripANSI(compact.View()), qt.Contains, "▲")
-	c.Assert(stripANSI(normal.View()), qt.Contains, "╭▲╮")
-	c.Assert(stripANSI(normal.View()), qt.Contains, "╰█╯")
-	c.Assert(stripANSI(normal.View()), qt.Contains, "╨╨")
+	compactView := stripANSI(compact.View())
+	normalView := stripANSI(normal.View())
+
+	c.Assert(compactView, qt.Contains, "▲")
+	c.Assert(normalView, qt.Contains, " ▲ ")
+	c.Assert(normalView, qt.Contains, "/█\\")
+	c.Assert(normalView, qt.Not(qt.Contains), "╭▲╮")
+	c.Assert(normalView, qt.Not(qt.Contains), "╰█╯")
+	c.Assert(normalView, qt.Not(qt.Contains), "╨╨")
+}
+
+func TestPlayerNormalSpriteUsesRequestedFighterGeometry(t *testing.T) {
+	c := qt.New(t)
+	player := playerSpriteFor(spriteTierNormal)
+
+	c.Assert(player.Rows, qt.DeepEquals, []string{" ▲ ", "/█\\"})
+	c.Assert(player.Width, qt.Equals, 3)
+	c.Assert(player.Height, qt.Equals, 2)
+	c.Assert(player.Hitbox, qt.DeepEquals, rect{Row: 0, Col: 0, Width: 3, Height: 2})
+	c.Assert(player.Muzzle, qt.DeepEquals, spritePoint{Row: 0, Col: 1})
 }
 
 func TestSuppressedLiveEnemyReappearsAfterTTL(t *testing.T) {
