@@ -571,6 +571,7 @@ func (m *Model) advanceEffects(elapsed time.Duration) {
 	kept := m.effects[:0]
 	for _, effect := range m.effects {
 		effect.Remaining -= elapsed
+		effect.Age += elapsed
 		if effect.Remaining > 0 {
 			kept = append(kept, effect)
 		}

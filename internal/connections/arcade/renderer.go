@@ -109,7 +109,7 @@ type renderContext struct {
 	message       messageLayout
 	playerSprites map[point]string
 	combatSprites map[point]combatSpriteCell
-	effects       map[point]struct{}
+	effects       map[point]string
 	enemies       map[point]struct{}
 	bullets       map[point]struct{}
 	stars         map[point]starKind
@@ -119,6 +119,11 @@ type combatSpriteCell struct {
 	glyph    string
 	colorKey string
 	role     spriteRole
+}
+
+type explosionCell struct {
+	point point
+	glyph string
 }
 
 var enemyPalette = []lipgloss.Color{
@@ -345,7 +350,7 @@ func (r renderer) newRenderContext(m Model, width, height int) renderContext {
 		message:       r.newMessageLayout(m, width, height),
 		playerSprites: make(map[point]string),
 		combatSprites: make(map[point]combatSpriteCell),
-		effects:       make(map[point]struct{}, len(m.effects)),
+		effects:       make(map[point]string, len(m.effects)),
 		enemies:       make(map[point]struct{}, len(m.enemies)),
 		bullets:       make(map[point]struct{}, len(m.bullets)),
 		stars:         make(map[point]starKind, len(m.cruiseStars)),
@@ -381,7 +386,12 @@ func (r renderer) newRenderContext(m Model, width, height int) renderContext {
 		}
 	}
 	for _, effect := range m.effects {
-		ctx.effects[point{row: effect.Row, col: effect.Col}] = struct{}{}
+		for _, cell := range explosionCells(effect) {
+			if cell.point.row <= 0 || cell.point.row >= height-1 || cell.point.col <= 0 || cell.point.col >= width-1 {
+				continue
+			}
+			ctx.effects[cell.point] = cell.glyph
+		}
 	}
 	for _, enemy := range m.enemies {
 		ctx.enemies[point{row: enemy.row, col: enemy.col}] = struct{}{}
@@ -413,8 +423,8 @@ func (r renderer) cell(m Model, ctx renderContext, row, col int) string {
 	if playerCell, ok := ctx.playerSprites[p]; ok {
 		return r.styles.Player.Render(playerCell)
 	}
-	if _, ok := ctx.effects[p]; ok {
-		return r.styles.Score.Render(r.glyphs.Explosion)
+	if effectGlyph, ok := ctx.effects[p]; ok {
+		return r.styles.Score.Render(effectGlyph)
 	}
 	if spriteCell, ok := ctx.combatSprites[p]; ok {
 		return r.spriteStyle(spriteCell.colorKey, spriteCell.role).Render(spriteCell.glyph)
@@ -434,6 +444,33 @@ func (r renderer) cell(m Model, ctx renderContext, row, col int) string {
 	default:
 		return " "
 	}
+}
+
+func explosionCells(effect combatEffect) []explosionCell {
+	frame := explosionFrame(effect)
+	cells := make([]explosionCell, 0, 9)
+	for rowOffset, row := range frame {
+		for colOffset, glyph := range []rune(row) {
+			if string(glyph) == spriteTransparentCell {
+				continue
+			}
+			cells = append(cells, explosionCell{
+				point: point{row: effect.Row + rowOffset - len(frame)/2, col: effect.Col + colOffset - lipgloss.Width(row)/2},
+				glyph: string(glyph),
+			})
+		}
+	}
+	return cells
+}
+
+func explosionFrame(effect combatEffect) []string {
+	if effect.Age < effectDuration/3 {
+		return []string{"✦"}
+	}
+	if effect.Age < 2*effectDuration/3 {
+		return []string{"╲│╱", "─✦─", "╱│╲"}
+	}
+	return []string{". .", " . ", ". ."}
 }
 
 func (r renderer) spriteStyle(colorKey string, role spriteRole) lipgloss.Style {

@@ -539,16 +539,71 @@ func TestCompactCombatViewUsesOneCellEnemy(t *testing.T) {
 	c.Assert(view, qt.Not(qt.Contains), "\\█/")
 }
 
-func TestCombatExplosionRendersAndExpires(t *testing.T) {
+func TestCombatExplosionRendersMultiCellFramesAndExpires(t *testing.T) {
+	c := qt.New(t)
+
+	frame1 := explosionCells(combatEffect{Row: 8, Col: 8, Remaining: effectDuration, Age: 0})
+	c.Assert(explosionGlyphsByPoint(frame1), qt.DeepEquals, map[point]string{
+		{row: 8, col: 8}: "✦",
+	})
+
+	frame2 := explosionCells(combatEffect{Row: 8, Col: 8, Remaining: effectDuration / 2, Age: effectDuration / 2})
+	c.Assert(explosionGlyphsByPoint(frame2), qt.DeepEquals, map[point]string{
+		{row: 7, col: 7}: "╲",
+		{row: 7, col: 8}: "│",
+		{row: 7, col: 9}: "╱",
+		{row: 8, col: 7}: "─",
+		{row: 8, col: 8}: "✦",
+		{row: 8, col: 9}: "─",
+		{row: 9, col: 7}: "╱",
+		{row: 9, col: 8}: "│",
+		{row: 9, col: 9}: "╲",
+	})
+
+	frame3 := explosionCells(combatEffect{Row: 8, Col: 8, Remaining: effectDuration / 6, Age: effectDuration - effectDuration/6})
+	c.Assert(explosionGlyphsByPoint(frame3), qt.DeepEquals, map[point]string{
+		{row: 7, col: 7}: ".",
+		{row: 7, col: 9}: ".",
+		{row: 8, col: 8}: ".",
+		{row: 9, col: 7}: ".",
+		{row: 9, col: 9}: ".",
+	})
+}
+
+func explosionGlyphsByPoint(cells []explosionCell) map[point]string {
+	glyphs := make(map[point]string, len(cells))
+	for _, cell := range cells {
+		glyphs[cell.point] = cell.glyph
+	}
+	return glyphs
+}
+
+func TestAdvanceEffectsIncrementsAgeAndExpires(t *testing.T) {
+	c := qt.New(t)
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.effects = []combatEffect{{Row: 8, Col: 8, Remaining: effectDuration, Age: 0}}
+
+	model.advanceEffects(50 * time.Millisecond)
+	c.Assert(model.effects, qt.HasLen, 1)
+	c.Assert(model.effects[0].Remaining, qt.Equals, effectDuration-50*time.Millisecond)
+	c.Assert(model.effects[0].Age, qt.Equals, 50*time.Millisecond)
+
+	model.advanceEffects(effectDuration)
+	c.Assert(model.effects, qt.HasLen, 0)
+}
+
+func TestCombatExplosionFrameStaysInsideBoard(t *testing.T) {
 	c := qt.New(t)
 	forceUnicodeForTest(t)
 	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
 	model.titleVisible = false
-	model.effects = []combatEffect{{Row: 5, Col: 5, Remaining: effectDuration}}
+	model = resizeModel(t, model, 30, 12)
+	model.effects = []combatEffect{{Row: 1, Col: 1, Remaining: effectDuration / 2, Age: effectDuration / 2}}
 
-	c.Assert(stripANSI(model.View()), qt.Contains, "✦")
-	model.advanceEffects(effectDuration + time.Millisecond)
-	c.Assert(stripANSI(model.View()), qt.Not(qt.Contains), "✦")
+	view := stripANSI(model.View())
+
+	c.Assert(view, qt.Contains, "✦")
+	assertViewWithinWidth(c, view, model.boardWidth())
 }
 
 func TestCombatViewDistinguishesClassesWithoutANSIColor(t *testing.T) {
@@ -1617,6 +1672,12 @@ func assertSpriteRowsUseSingleCellGlyphs(c *qt.C, spec spriteSpec) {
 			}
 			c.Assert(lipgloss.Width(cell), qt.Equals, 1, qt.Commentf("%s %s %q", spec.ID, spec.Tier, cell))
 		}
+	}
+}
+
+func assertViewWithinWidth(c *qt.C, view string, width int) {
+	for _, line := range strings.Split(view, "\n") {
+		c.Assert(ansi.StringWidth(line) <= width, qt.IsTrue, qt.Commentf("width=%d line=%q", width, line))
 	}
 }
 

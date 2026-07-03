@@ -26,6 +26,7 @@ type combatEffect struct {
 	Row       int
 	Col       int
 	Remaining time.Duration
+	Age       time.Duration
 }
 
 type suppressedEnemy struct {
