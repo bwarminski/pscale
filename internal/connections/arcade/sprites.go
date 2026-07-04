@@ -26,10 +26,13 @@ type spritePoint struct {
 type spriteRole string
 
 const (
-	spriteRoleShell  spriteRole = "shell"
-	spriteRoleCore   spriteRole = "core"
-	spriteRoleAccent spriteRole = "accent"
-	spriteRoleDim    spriteRole = "dim"
+	spriteRoleShell      spriteRole = "shell"
+	spriteRoleCore       spriteRole = "core"
+	spriteRoleAccent     spriteRole = "accent"
+	spriteRoleDim        spriteRole = "dim"
+	spriteRolePlayerNose spriteRole = "player_nose"
+	spriteRolePlayerBody spriteRole = "player_body"
+	spriteRolePlayerWing spriteRole = "player_wing"
 )
 
 type spriteCellSpec struct {
@@ -202,10 +205,14 @@ func playerSpriteCompact() spriteSpec {
 }
 
 func playerSpriteNormal() spriteSpec {
-	return spriteWithASCII(
+	return spriteWithRoles(
 		"player-normal",
 		spriteTierNormal,
 		[]string{" ▲ ", "/█\\"},
+		[][]spriteRole{
+			{spriteRoleDim, spriteRolePlayerNose, spriteRoleDim},
+			{spriteRolePlayerWing, spriteRolePlayerBody, spriteRolePlayerWing},
+		},
 		[]string{" A ", "/|\\"},
 	)
 }

@@ -107,7 +107,7 @@ type renderContext struct {
 	height        int
 	title         titleLayout
 	message       messageLayout
-	playerSprites map[point]string
+	playerSprites map[point]spriteCellSpec
 	combatSprites map[point]combatSpriteCell
 	effects       map[point]string
 	enemies       map[point]struct{}
@@ -348,7 +348,7 @@ func (r renderer) newRenderContext(m Model, width, height int) renderContext {
 		height:        height,
 		title:         r.newTitleLayout(m, width, height),
 		message:       r.newMessageLayout(m, width, height),
-		playerSprites: make(map[point]string),
+		playerSprites: make(map[point]spriteCellSpec),
 		combatSprites: make(map[point]combatSpriteCell),
 		effects:       make(map[point]string, len(m.effects)),
 		enemies:       make(map[point]struct{}, len(m.enemies)),
@@ -361,10 +361,14 @@ func (r renderer) newRenderContext(m Model, width, height int) renderContext {
 			if string(cell) == spriteTransparentCell {
 				continue
 			}
+			role := spriteRolePlayerBody
+			if rowOffset < len(player.Cells) && colOffset < len(player.Cells[rowOffset]) {
+				role = player.Cells[rowOffset][colOffset].Role
+			}
 			ctx.playerSprites[point{
 				row: playerTopRow(m, player) + rowOffset,
 				col: m.playerCol + colOffset,
-			}] = string(cell)
+			}] = spriteCellSpec{Glyph: string(cell), Role: role}
 		}
 	}
 	for _, enemy := range m.combatEnemies {
@@ -422,7 +426,7 @@ func (r renderer) cell(m Model, ctx renderContext, row, col int) string {
 	}
 	p := point{row: row, col: col}
 	if playerCell, ok := ctx.playerSprites[p]; ok {
-		return r.styles.Player.Render(playerCell)
+		return r.playerStyle(playerCell.Role).Render(playerCell.Glyph)
 	}
 	if effectGlyph, ok := ctx.effects[p]; ok {
 		return r.styles.Score.Render(effectGlyph)
@@ -486,6 +490,19 @@ func (r renderer) spriteStyle(colorKey string, role spriteRole) lipgloss.Style {
 		return r.enemyShellStyle(colorKey)
 	default:
 		return r.enemyShellStyle(colorKey)
+	}
+}
+
+func (r renderer) playerStyle(role spriteRole) lipgloss.Style {
+	switch role {
+	case spriteRolePlayerNose:
+		return r.styles.Player.Foreground(lipgloss.Color("226"))
+	case spriteRolePlayerWing:
+		return r.styles.Player.Foreground(lipgloss.Color("201"))
+	case spriteRolePlayerBody:
+		return r.styles.Player.Foreground(lipgloss.Color("51"))
+	default:
+		return r.styles.Player
 	}
 }
 

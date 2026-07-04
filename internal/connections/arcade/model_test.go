@@ -734,6 +734,38 @@ func TestPlayerNormalSpriteUsesRequestedFighterGeometry(t *testing.T) {
 	c.Assert(player.Height, qt.Equals, 2)
 	c.Assert(player.Hitbox, qt.DeepEquals, rect{Row: 0, Col: 0, Width: 3, Height: 2})
 	c.Assert(player.Muzzle, qt.DeepEquals, spritePoint{Row: 0, Col: 1})
+	c.Assert(player.Cells[0][1].Role, qt.Equals, spriteRolePlayerNose)
+	c.Assert(player.Cells[1][0].Role, qt.Equals, spriteRolePlayerWing)
+	c.Assert(player.Cells[1][1].Role, qt.Equals, spriteRolePlayerBody)
+	c.Assert(player.Cells[1][2].Role, qt.Equals, spriteRolePlayerWing)
+}
+
+func TestPlayerNormalSpriteUsesMultipleANSIStyles(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	defer setANSI256ForTest()()
+
+	model := newModelWithSnapshot(t, live.NewConnectionList(time.Unix(10, 0), nil, live.SortByDuration))
+	model.titleVisible = false
+	model = resizeModel(t, model, 80, 24)
+
+	renderer := newRenderer(rendererOptions{})
+	view := renderer.render(model)
+
+	nose := renderer.playerStyle(spriteRolePlayerNose).Render("▲")
+	body := renderer.playerStyle(spriteRolePlayerBody).Render("█")
+	wingLeft := renderer.playerStyle(spriteRolePlayerWing).Render("/")
+	wingRight := renderer.playerStyle(spriteRolePlayerWing).Render("\\")
+	stripped := stripANSI(view)
+
+	c.Assert(view, qt.Contains, nose)
+	c.Assert(view, qt.Contains, body)
+	c.Assert(view, qt.Contains, wingLeft)
+	c.Assert(view, qt.Contains, wingRight)
+	c.Assert(nose, qt.Not(qt.Equals), body)
+	c.Assert(wingLeft, qt.Not(qt.Equals), body)
+	c.Assert(stripped, qt.Contains, " ▲ ")
+	c.Assert(stripped, qt.Contains, "/█\\")
 }
 
 func TestSuppressedLiveEnemyReappearsAfterTTL(t *testing.T) {
