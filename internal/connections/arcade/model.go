@@ -524,7 +524,7 @@ func (m *Model) resolveBulletHits() {
 			}
 			hitEnemies[enemy.ID] = struct{}{}
 			m.score += hitScore
-			m.effects = append(m.effects, combatEffect{Row: enemy.Row, Col: enemy.Col, Remaining: effectDuration})
+			m.effects = append(m.effects, combatEffectForEnemy(enemy))
 			m.suppressedEnemies[enemy.ID] = suppressedEnemy{Remaining: enemySuppressionDuration}
 			break
 		}
@@ -555,7 +555,7 @@ func (m *Model) resolveBulletPathHits(motions []bulletMotion) {
 			}
 			hitEnemies[enemy.ID] = struct{}{}
 			m.score += hitScore
-			m.effects = append(m.effects, combatEffect{Row: enemy.Row, Col: enemy.Col, Remaining: effectDuration})
+			m.effects = append(m.effects, combatEffectForEnemy(enemy))
 			m.suppressedEnemies[enemy.ID] = suppressedEnemy{Remaining: enemySuppressionDuration}
 			break
 		}
@@ -565,6 +565,14 @@ func (m *Model) resolveBulletPathHits(motions []bulletMotion) {
 	}
 	m.bullets = keptBullets
 	m.syncCombatProjection()
+}
+
+func combatEffectForEnemy(enemy combatEnemy) combatEffect {
+	return combatEffect{
+		Row:       enemy.Row,
+		Col:       enemy.Col + enemy.Hitbox.Col + enemy.Hitbox.Width/2,
+		Remaining: effectDuration,
+	}
 }
 
 func (m *Model) advanceEffects(elapsed time.Duration) {

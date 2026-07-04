@@ -339,6 +339,7 @@ func TestCombatHitScoresExplodesAndSuppressesEnemy(t *testing.T) {
 	c.Assert(model.score, qt.Equals, 100)
 	c.Assert(model.bullets, qt.HasLen, 0)
 	c.Assert(model.effects, qt.HasLen, 1)
+	c.Assert(model.effects[0].Col, qt.Equals, enemy.Col+enemy.Hitbox.Col+enemy.Hitbox.Width/2)
 	c.Assert(model.suppressedEnemies[enemy.ID].Remaining > 0, qt.IsTrue)
 }
 
@@ -377,6 +378,8 @@ func TestCombatHitResolvesBeforeBulletMovement(t *testing.T) {
 
 	c.Assert(model.score, qt.Equals, hitScore)
 	c.Assert(model.bullets, qt.HasLen, 0)
+	c.Assert(model.effects, qt.HasLen, 1)
+	c.Assert(model.effects[0].Col, qt.Equals, enemy.Col+enemy.Hitbox.Col+enemy.Hitbox.Width/2)
 }
 
 func TestCombatSweptBulletHitCatchesOneRowHitbox(t *testing.T) {
