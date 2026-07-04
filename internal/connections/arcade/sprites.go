@@ -130,77 +130,131 @@ func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			})
 	case enemyClassBlocked:
-		return spriteWithRoles("enemy-blocked-normal", spriteTierNormal,
+		spec := spriteWithRoles("enemy-blocked-normal", spriteTierNormal,
 			[]string{" ◦ ", "/█\\"},
 			[][]spriteRole{
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
 			},
 			[]string{" o ", "/#\\"})
+		return spriteWithAlternate(spec,
+			[]string{" ○ ", "/█\\"},
+			[][]spriteRole{
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
+			})
 	case enemyClassBlocker:
-		return spriteWithRoles("enemy-blocker-normal", spriteTierNormal,
+		spec := spriteWithRoles("enemy-blocker-normal", spriteTierNormal,
 			[]string{"╔█╗", "╚╩╝"},
 			[][]spriteRole{
 				{spriteRoleShell, spriteRoleCoreHot, spriteRoleShell},
 				{spriteRoleShell, spriteRoleAccent, spriteRoleShell},
 			},
 			[]string{"/#\\", "\\#/"})
+		return spriteWithAlternate(spec,
+			[]string{"╔╬╗", "╚╩╝"},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCoreHot, spriteRoleShell},
+				{spriteRoleShell, spriteRoleAccent, spriteRoleShell},
+			})
 	case enemyClassIdleTransaction:
-		return spriteWithRoles("enemy-idle-normal", spriteTierNormal,
+		spec := spriteWithRoles("enemy-idle-normal", spriteTierNormal,
 			[]string{"~█~", " ╨ "},
 			[][]spriteRole{
 				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			},
 			[]string{"~#~", " U "})
+		return spriteWithAlternate(spec,
+			[]string{"≈█≈", " ╨ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+			})
 	case enemyClassLockWait:
-		return spriteWithRoles("enemy-lock-normal", spriteTierNormal,
+		spec := spriteWithRoles("enemy-lock-normal", spriteTierNormal,
 			[]string{"◆█◆", "╱█╲"},
 			[][]spriteRole{
 				{spriteRoleShell, spriteRoleCoreHot, spriteRoleShell},
 				{spriteRoleAccent, spriteRoleCoreHot, spriteRoleAccent},
 			},
 			[]string{"*#*", "/#\\"})
+		return spriteWithAlternate(spec,
+			[]string{"◇▓◇", "╲▓╱"},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCoreHot, spriteRoleShell},
+				{spriteRoleAccent, spriteRoleCoreHot, spriteRoleAccent},
+			})
 	case enemyClassClientWait:
-		return spriteWithRoles("enemy-client-normal", spriteTierNormal,
+		spec := spriteWithRoles("enemy-client-normal", spriteTierNormal,
 			[]string{"≋█≋", " ╨ "},
 			[][]spriteRole{
 				{spriteRoleShell, spriteRoleCoreSignal, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			},
 			[]string{"-#-", " U "})
+		return spriteWithAlternate(spec,
+			[]string{"≈▒≈", " ╨ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCoreSignal, spriteRoleShell},
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+			})
 	case enemyClassIOWait:
-		return spriteWithRoles("enemy-io-normal", spriteTierNormal,
+		spec := spriteWithRoles("enemy-io-normal", spriteTierNormal,
 			[]string{"◜█◝", "◟═◞"},
 			[][]spriteRole{
 				{spriteRoleShell, spriteRoleCoreCool, spriteRoleShell},
 				{spriteRoleShell, spriteRoleAccent, spriteRoleShell},
 			},
 			[]string{"@#@", "/=#"})
+		return spriteWithAlternate(spec,
+			[]string{"◝◉◜", "◞═◟"},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCoreCool, spriteRoleShell},
+				{spriteRoleShell, spriteRoleAccent, spriteRoleShell},
+			})
 	case enemyClassInternalWait:
-		return spriteWithRoles("enemy-internal-normal", spriteTierNormal,
+		spec := spriteWithRoles("enemy-internal-normal", spriteTierNormal,
 			[]string{"╳█╳", "╱╲ "},
 			[][]spriteRole{
 				{spriteRoleShell, spriteRoleCoreHot, spriteRoleShell},
 				{spriteRoleAccent, spriteRoleShell, spriteRoleDim},
 			},
 			[]string{"x#x", "/\\ "})
+		return spriteWithAlternate(spec,
+			[]string{"╋▓╋", "╲╱ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCoreHot, spriteRoleShell},
+				{spriteRoleAccent, spriteRoleShell, spriteRoleDim},
+			})
 	case enemyClassUnknown:
-		return spriteWithRoles("enemy-unknown-normal", spriteTierNormal,
+		spec := spriteWithRoles("enemy-unknown-normal", spriteTierNormal,
 			[]string{"░█░", " ╨ "},
 			[][]spriteRole{
 				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			},
 			[]string{"=#=", " U "})
+		return spriteWithAlternate(spec,
+			[]string{"▒░▒", " ╨ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+			})
 	default:
-		return spriteWithRoles("enemy-unknown-normal", spriteTierNormal,
+		spec := spriteWithRoles("enemy-unknown-normal", spriteTierNormal,
 			[]string{"░█░", " ╨ "},
 			[][]spriteRole{
 				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			},
 			[]string{"=#=", " U "})
+		return spriteWithAlternate(spec,
+			[]string{"▒░▒", " ╨ "},
+			[][]spriteRole{
+				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
+				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
+			})
 	}
 }
 

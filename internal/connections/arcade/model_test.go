@@ -1716,6 +1716,74 @@ func TestNormalEnemySpritesUsePerCellColorRoles(t *testing.T) {
 	}
 }
 
+func TestAllNormalEnemySpritesHaveAlternateFrames(t *testing.T) {
+	c := qt.New(t)
+
+	for _, class := range normalEnemyClasses() {
+		spec := enemySpriteFor(class, spriteTierNormal)
+		baseRows := expectedNormalEnemyBaseRows()[class]
+		expectedHitbox := expectedNormalEnemyHitboxes()[class]
+
+		c.Assert(spec.Rows, qt.DeepEquals, baseRows, qt.Commentf("%s base rows", class))
+		c.Assert(len(spec.AlternateRows) > 0, qt.IsTrue, qt.Commentf("%s alternate rows", class))
+		c.Assert(spec.AlternateCells, qt.HasLen, len(spec.AlternateRows), qt.Commentf("%s alternate cells", class))
+		c.Assert(spec.AlternateRows, qt.Not(qt.DeepEquals), spec.Rows, qt.Commentf("%s alternate rows match base", class))
+		c.Assert(spec.AlternateRows, qt.HasLen, spec.Height, qt.Commentf("%s alternate height", class))
+		c.Assert(spec.Hitbox, qt.DeepEquals, expectedHitbox, qt.Commentf("%s hitbox", class))
+
+		for rowIndex, row := range spec.AlternateRows {
+			c.Assert(lipgloss.Width(row), qt.Equals, spec.Width, qt.Commentf("%s alternate row %d width", class, rowIndex))
+			c.Assert(spec.AlternateCells[rowIndex], qt.HasLen, len([]rune(row)), qt.Commentf("%s alternate row %d cells", class, rowIndex))
+		}
+
+		baseFrameRows, baseFrameCells := renderedSpriteCells(spec, 0, false)
+		alternateFrameRows, alternateFrameCells := renderedSpriteCells(spec, 10, false)
+		c.Assert(alternateFrameRows, qt.Not(qt.DeepEquals), baseFrameRows, qt.Commentf("%s rendered rows", class))
+		c.Assert(alternateFrameRows, qt.HasLen, len(baseFrameRows), qt.Commentf("%s rendered row count", class))
+		c.Assert(alternateFrameCells, qt.HasLen, len(baseFrameCells), qt.Commentf("%s rendered cell rows", class))
+
+		for rowIndex := range baseFrameRows {
+			c.Assert(lipgloss.Width(alternateFrameRows[rowIndex]), qt.Equals, lipgloss.Width(baseFrameRows[rowIndex]), qt.Commentf("%s rendered row %d width", class, rowIndex))
+			c.Assert(alternateFrameCells[rowIndex], qt.HasLen, len(baseFrameCells[rowIndex]), qt.Commentf("%s rendered row %d cells", class, rowIndex))
+		}
+	}
+}
+
+func TestNormalEnemyAlternateFramesPreserveBaseShapeCompatibility(t *testing.T) {
+	c := qt.New(t)
+
+	for class, rows := range expectedNormalEnemyBaseRows() {
+		spec := enemySpriteFor(class, spriteTierNormal)
+
+		c.Assert(spec.Rows, qt.DeepEquals, rows, qt.Commentf("%s base rows", class))
+	}
+}
+
+func TestNormalEnemyAlternateFramesRenderForNonActiveClasses(t *testing.T) {
+	c := qt.New(t)
+
+	expected := map[enemyClass][]string{
+		enemyClassLockWait:     {"◇▓◇", "╲▓╱"},
+		enemyClassClientWait:   {"≈▒≈", " ╨ "},
+		enemyClassIOWait:       {"◝◉◜", "◞═◟"},
+		enemyClassInternalWait: {"╋▓╋", "╲╱ "},
+		enemyClassUnknown:      {"▒░▒", " ╨ "},
+	}
+
+	for class, alternateRows := range expected {
+		spec := enemySpriteFor(class, spriteTierNormal)
+		baseRows, baseCells := renderedSpriteCells(spec, 0, false)
+		renderedRows, renderedCells := renderedSpriteCells(spec, 10, false)
+
+		c.Assert(renderedRows, qt.DeepEquals, alternateRows, qt.Commentf("%s alternate frame", class))
+		c.Assert(renderedRows, qt.Not(qt.DeepEquals), baseRows, qt.Commentf("%s alternate frame matches base", class))
+		c.Assert(renderedCells, qt.HasLen, len(baseCells), qt.Commentf("%s alternate cell row count", class))
+		for rowIndex := range renderedRows {
+			c.Assert(renderedCells[rowIndex], qt.HasLen, len(baseCells[rowIndex]), qt.Commentf("%s alternate row %d cells", class, rowIndex))
+		}
+	}
+}
+
 func normalEnemyClasses() []enemyClass {
 	return []enemyClass{
 		enemyClassActive,
@@ -1727,6 +1795,34 @@ func normalEnemyClasses() []enemyClass {
 		enemyClassIOWait,
 		enemyClassInternalWait,
 		enemyClassUnknown,
+	}
+}
+
+func expectedNormalEnemyBaseRows() map[enemyClass][]string {
+	return map[enemyClass][]string{
+		enemyClassActive:          {"\\█/", " ▼ "},
+		enemyClassBlocked:         {" ◦ ", "/█\\"},
+		enemyClassBlocker:         {"╔█╗", "╚╩╝"},
+		enemyClassIdleTransaction: {"~█~", " ╨ "},
+		enemyClassLockWait:        {"◆█◆", "╱█╲"},
+		enemyClassClientWait:      {"≋█≋", " ╨ "},
+		enemyClassIOWait:          {"◜█◝", "◟═◞"},
+		enemyClassInternalWait:    {"╳█╳", "╱╲ "},
+		enemyClassUnknown:         {"░█░", " ╨ "},
+	}
+}
+
+func expectedNormalEnemyHitboxes() map[enemyClass]rect {
+	return map[enemyClass]rect{
+		enemyClassActive:          {Row: 0, Col: 0, Width: 3, Height: 2},
+		enemyClassBlocked:         {Row: 0, Col: 0, Width: 3, Height: 2},
+		enemyClassBlocker:         {Row: 0, Col: 0, Width: 3, Height: 2},
+		enemyClassIdleTransaction: {Row: 0, Col: 0, Width: 3, Height: 2},
+		enemyClassLockWait:        {Row: 0, Col: 0, Width: 3, Height: 2},
+		enemyClassClientWait:      {Row: 0, Col: 0, Width: 3, Height: 2},
+		enemyClassIOWait:          {Row: 0, Col: 0, Width: 3, Height: 2},
+		enemyClassInternalWait:    {Row: 0, Col: 0, Width: 3, Height: 2},
+		enemyClassUnknown:         {Row: 0, Col: 0, Width: 3, Height: 2},
 	}
 }
 
