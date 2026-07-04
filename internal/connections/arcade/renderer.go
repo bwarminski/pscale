@@ -482,6 +482,14 @@ func (r renderer) spriteStyle(colorKey string, role spriteRole) lipgloss.Style {
 	switch role {
 	case spriteRoleCore:
 		return r.styles.Enemy.Foreground(lipgloss.Color("231"))
+	case spriteRoleCoreHot:
+		return r.styles.Enemy.Foreground(lipgloss.Color("214"))
+	case spriteRoleCoreCool:
+		return r.styles.Enemy.Foreground(lipgloss.Color("51"))
+	case spriteRoleCoreSignal:
+		return r.styles.Enemy.Foreground(lipgloss.Color("226"))
+	case spriteRoleCoreMuted:
+		return r.styles.Enemy.Foreground(lipgloss.Color("118"))
 	case spriteRoleAccent:
 		return r.styles.Enemy.Foreground(lipgloss.Color("226"))
 	case spriteRoleDim:

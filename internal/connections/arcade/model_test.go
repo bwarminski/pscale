@@ -685,7 +685,7 @@ func TestCombatSpriteUsesMultipleANSIStylesWithinSingleEnemy(t *testing.T) {
 	renderer := newRenderer(rendererOptions{})
 	view := model.View()
 	shell := renderer.spriteStyle("fingerprint-a", spriteRoleShell).Render("◆")
-	core := renderer.spriteStyle("fingerprint-a", spriteRoleCore).Render("█")
+	core := renderer.spriteStyle("fingerprint-a", spriteRoleCoreHot).Render("█")
 	stripped := stripANSI(view)
 
 	c.Assert(shell, qt.Not(qt.Equals), core)
@@ -1707,7 +1707,17 @@ func TestSpriteRowsUseSingleCellGlyphs(t *testing.T) {
 func TestNormalEnemySpritesUsePerCellColorRoles(t *testing.T) {
 	c := qt.New(t)
 
-	for _, class := range []enemyClass{
+	for _, class := range normalEnemyClasses() {
+		spec := enemySpriteFor(class, spriteTierNormal)
+		roles := spriteRoles(spec.Cells)
+
+		c.Assert(hasAnyCoreRole(roles), qt.Equals, true, qt.Commentf("%s has no core/body role", class))
+		c.Assert(roles[spriteRoleShell], qt.Equals, true, qt.Commentf("%s has no fingerprint shell role", class))
+	}
+}
+
+func normalEnemyClasses() []enemyClass {
+	return []enemyClass{
 		enemyClassActive,
 		enemyClassBlocked,
 		enemyClassBlocker,
@@ -1717,13 +1727,65 @@ func TestNormalEnemySpritesUsePerCellColorRoles(t *testing.T) {
 		enemyClassIOWait,
 		enemyClassInternalWait,
 		enemyClassUnknown,
-	} {
-		spec := enemySpriteFor(class, spriteTierNormal)
-		roles := spriteRoles(spec.Cells)
-
-		c.Assert(roles[spriteRoleCore], qt.Equals, true, qt.Commentf("%s has no core/body role", class))
-		c.Assert(roles[spriteRoleShell], qt.Equals, true, qt.Commentf("%s has no fingerprint shell role", class))
 	}
+}
+
+func TestNormalEnemySpritesUseVariedCoreRoles(t *testing.T) {
+	c := qt.New(t)
+
+	expected := map[enemyClass]spriteRole{
+		enemyClassActive:          spriteRoleCoreCool,
+		enemyClassBlocked:         spriteRoleCoreMuted,
+		enemyClassBlocker:         spriteRoleCoreHot,
+		enemyClassIdleTransaction: spriteRoleCoreMuted,
+		enemyClassLockWait:        spriteRoleCoreHot,
+		enemyClassClientWait:      spriteRoleCoreSignal,
+		enemyClassIOWait:          spriteRoleCoreCool,
+		enemyClassInternalWait:    spriteRoleCoreHot,
+		enemyClassUnknown:         spriteRoleCoreMuted,
+	}
+
+	for class, role := range expected {
+		spec := enemySpriteFor(class, spriteTierNormal)
+		c.Assert(spriteRoles(spec.Cells)[role], qt.Equals, true, qt.Commentf("%s missing %s", class, role))
+	}
+}
+
+func TestEnemyCoreStylesVaryAcrossClasses(t *testing.T) {
+	c := qt.New(t)
+	forceUnicodeForTest(t)
+	defer setANSI256ForTest()()
+
+	renderer := newRenderer(rendererOptions{})
+	glyph := "█"
+	hot := renderer.spriteStyle("fingerprint-a", spriteRoleCoreHot).Render(glyph)
+	cool := renderer.spriteStyle("fingerprint-a", spriteRoleCoreCool).Render(glyph)
+	signal := renderer.spriteStyle("fingerprint-a", spriteRoleCoreSignal).Render(glyph)
+	muted := renderer.spriteStyle("fingerprint-a", spriteRoleCoreMuted).Render(glyph)
+
+	c.Assert(hot, qt.Not(qt.Equals), cool)
+	c.Assert(hot, qt.Not(qt.Equals), signal)
+	c.Assert(cool, qt.Not(qt.Equals), muted)
+	c.Assert(signal, qt.Not(qt.Equals), muted)
+	c.Assert(stripANSI(hot), qt.Equals, glyph)
+	c.Assert(stripANSI(cool), qt.Equals, glyph)
+	c.Assert(stripANSI(signal), qt.Equals, glyph)
+	c.Assert(stripANSI(muted), qt.Equals, glyph)
+}
+
+func hasAnyCoreRole(roles map[spriteRole]bool) bool {
+	for _, role := range []spriteRole{
+		spriteRoleCore,
+		spriteRoleCoreHot,
+		spriteRoleCoreCool,
+		spriteRoleCoreSignal,
+		spriteRoleCoreMuted,
+	} {
+		if roles[role] {
+			return true
+		}
+	}
+	return false
 }
 
 func spriteRoles(cells [][]spriteCellSpec) map[spriteRole]bool {

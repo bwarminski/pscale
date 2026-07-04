@@ -28,6 +28,10 @@ type spriteRole string
 const (
 	spriteRoleShell      spriteRole = "shell"
 	spriteRoleCore       spriteRole = "core"
+	spriteRoleCoreHot    spriteRole = "core_hot"
+	spriteRoleCoreCool   spriteRole = "core_cool"
+	spriteRoleCoreSignal spriteRole = "core_signal"
+	spriteRoleCoreMuted  spriteRole = "core_muted"
 	spriteRoleAccent     spriteRole = "accent"
 	spriteRoleDim        spriteRole = "dim"
 	spriteRolePlayerNose spriteRole = "player_nose"
@@ -115,14 +119,14 @@ func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 		spec := spriteWithRoles("enemy-active-normal", spriteTierNormal,
 			[]string{"\\█/", " ▼ "},
 			[][]spriteRole{
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleCoreCool, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			},
 			[]string{"/#/", " V "})
 		return spriteWithAlternate(spec,
 			[]string{"<█>", " ▼ "},
 			[][]spriteRole{
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleCoreCool, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			})
 	case enemyClassBlocked:
@@ -130,14 +134,14 @@ func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 			[]string{" ◦ ", "/█\\"},
 			[][]spriteRole{
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
 			},
 			[]string{" o ", "/#\\"})
 	case enemyClassBlocker:
 		return spriteWithRoles("enemy-blocker-normal", spriteTierNormal,
 			[]string{"╔█╗", "╚╩╝"},
 			[][]spriteRole{
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleCoreHot, spriteRoleShell},
 				{spriteRoleShell, spriteRoleAccent, spriteRoleShell},
 			},
 			[]string{"/#\\", "\\#/"})
@@ -145,7 +149,7 @@ func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 		return spriteWithRoles("enemy-idle-normal", spriteTierNormal,
 			[]string{"~█~", " ╨ "},
 			[][]spriteRole{
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			},
 			[]string{"~#~", " U "})
@@ -153,15 +157,15 @@ func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 		return spriteWithRoles("enemy-lock-normal", spriteTierNormal,
 			[]string{"◆█◆", "╱█╲"},
 			[][]spriteRole{
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
-				{spriteRoleAccent, spriteRoleCore, spriteRoleAccent},
+				{spriteRoleShell, spriteRoleCoreHot, spriteRoleShell},
+				{spriteRoleAccent, spriteRoleCoreHot, spriteRoleAccent},
 			},
 			[]string{"*#*", "/#\\"})
 	case enemyClassClientWait:
 		return spriteWithRoles("enemy-client-normal", spriteTierNormal,
 			[]string{"≋█≋", " ╨ "},
 			[][]spriteRole{
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleCoreSignal, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			},
 			[]string{"-#-", " U "})
@@ -169,7 +173,7 @@ func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 		return spriteWithRoles("enemy-io-normal", spriteTierNormal,
 			[]string{"◜█◝", "◟═◞"},
 			[][]spriteRole{
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleCoreCool, spriteRoleShell},
 				{spriteRoleShell, spriteRoleAccent, spriteRoleShell},
 			},
 			[]string{"@#@", "/=#"})
@@ -177,7 +181,7 @@ func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 		return spriteWithRoles("enemy-internal-normal", spriteTierNormal,
 			[]string{"╳█╳", "╱╲ "},
 			[][]spriteRole{
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleCoreHot, spriteRoleShell},
 				{spriteRoleAccent, spriteRoleShell, spriteRoleDim},
 			},
 			[]string{"x#x", "/\\ "})
@@ -185,7 +189,7 @@ func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 		return spriteWithRoles("enemy-unknown-normal", spriteTierNormal,
 			[]string{"░█░", " ╨ "},
 			[][]spriteRole{
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			},
 			[]string{"=#=", " U "})
@@ -193,7 +197,7 @@ func spriteSpecForEnemyNormal(class enemyClass) spriteSpec {
 		return spriteWithRoles("enemy-unknown-normal", spriteTierNormal,
 			[]string{"░█░", " ╨ "},
 			[][]spriteRole{
-				{spriteRoleShell, spriteRoleCore, spriteRoleShell},
+				{spriteRoleShell, spriteRoleCoreMuted, spriteRoleShell},
 				{spriteRoleDim, spriteRoleAccent, spriteRoleDim},
 			},
 			[]string{"=#=", " U "})
